@@ -46,7 +46,10 @@ export function updateFrame(r, dt, state) {
     r.camera.position.set(shakeX, 1.62 + breath + shakeY, camZ);
     r.camera.rotation.order = "YXZ";
     r.camera.rotation.y = r.baseYaw - r.yaw;
-    r.camera.rotation.x = r.pitch;
+    // En landscape el viewOffset sube el mundo; un pitch leve compensa la sensación de mirar arriba
+    const landscapePitch =
+      r.isMobileLook?.() && r.isLandscape?.() ? -0.06 : 0;
+    r.camera.rotation.x = r.pitch + landscapePitch;
     r.camera.rotation.z = shakeRoll;
 
     const freezerTarget = r.freezerOpen ? -1.9 : 0;

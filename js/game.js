@@ -317,6 +317,7 @@ export class Game {
       if (!this.playing || this.paused) return;
       if (e.code === "KeyR") this.toggleRulesPanel();
       if (e.code === "KeyF" && !this.isLookingBehind()) this.checkFreezer();
+      if (e.code === "KeyC" && !this.isLookingBehind()) this.useCoffee();
       if (e.code === "KeyH" && this.isLookingBehind()) this.toggleOven();
       if (e.code === "KeyD" && this.isLookingBehind()) this.toggleDoor();
       if (e.code === "Space") {

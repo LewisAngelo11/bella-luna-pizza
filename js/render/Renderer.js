@@ -122,12 +122,37 @@ export class Renderer {
     );
   }
 
+  isLandscape() {
+    return window.matchMedia("(orientation: landscape)").matches;
+  }
+
   resize() {
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.camera.aspect = this.w / this.h;
-    // En móvil el FOV horizontal se estrecha; abrimos un poco para ver horno/congelador
-    this.camera.fov = this.isMobileLook() ? 78 : 68;
+
+    const mobile = this.isMobileLook();
+    const landscape = mobile && this.isLandscape();
+
+    if (landscape) {
+      // Horizontal: zoom moderado; poca banda UI para no mirar tan arriba
+      this.camera.fov = 64;
+      const uiBand = Math.round(this.h * 0.08);
+      // y > 0: baja el encuadre (menos “mirando al techo”)
+      this.camera.setViewOffset(
+        this.w,
+        this.h + uiBand,
+        0,
+        Math.round(uiBand * 0.65),
+        this.w,
+        this.h,
+      );
+    } else {
+      this.camera.clearViewOffset();
+      // En móvil vertical el FOV horizontal se estrecha; abrimos para ver horno/congelador
+      this.camera.fov = mobile ? 78 : 68;
+    }
+
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.w, this.h, false);
   }

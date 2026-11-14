@@ -557,7 +557,7 @@ body:has(#screen-menu.entering) #vignette {
 }
 
 .paper ol {
-  padding-left: 1.2rem;
+  padding-left: 2rem;
   margin-bottom: 0.8rem;
 }
 
@@ -567,7 +567,9 @@ body:has(#screen-menu.entering) #vignette {
   flex-direction: column;
   height: min(52rem, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 1.5rem));
   max-height: min(88vh, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 1.5rem));
-  overflow: hidden;
+  /* Toda la hoja hace scroll (título, reglas y pie), no solo la lista */
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 1.75rem 2.9rem 1.8rem;
   /* Libreta envejecida: líneas, margen rojo, manchas y arrugas */
   background-color: #e6d5b0;
@@ -607,16 +609,14 @@ body:has(#screen-menu.entering) #vignette {
 }
 
 .rules-paper-top {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  overflow: auto;
 }
 
 .rules-paper #rules-list {
   /* Reserva altura de la página más larga (8 reglas) */
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 22.5rem;
   margin-bottom: 0.4rem;
 }

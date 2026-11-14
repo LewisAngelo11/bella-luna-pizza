@@ -33,10 +33,10 @@ export function buildCounter(r) {
     r.box(0.28, 0.1, 0.22, r.mats.metalDark, -3.55, 1.01, 0.95);
     r.box(0.22, 0.08, 0.08, r.mats.metalDark, -3.55, 1.12, 0.95);
 
-    // Cafetera — derecha del mostrador, un poco más al centro
-    const cx = 2.15;
+    // Cafetera — más a la izquierda y cerca del jugador
+    const cx = 1.05;
     const cy = 0.98;
-    const cz = 0.95;
+    const cz = 0.78;
     const body = r.box(0.34, 0.4, 0.3, r.mats.metalDark, cx, cy + 0.2, cz);
     const tank = r.box(0.3, 0.18, 0.26, r.mats.metal, cx, cy + 0.49, cz);
     r.box(
