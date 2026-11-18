@@ -112,19 +112,20 @@ export function setupCustomer(r) {
   r.customerShadow.visible = false;
   r.root.add(r.customerShadow);
 
-  // Dientes (anomalía): rectangulares; más altos al centro, más chicos a los lados → sonrisa
+  // Dientes (anomalía): cuadrados; orillas cortos, centro largos → sonrisa
   r.teethGroup = new THREE.Group();
   r.teethGroup.visible = false;
   const toothCount = 10;
   const toothMat = new THREE.MeshStandardMaterial({ color: 0xfff5e6, roughness: 0.55 });
   for (let i = 0; i < toothCount; i++) {
     const t = i / (toothCount - 1); // 0…1
-    const edge = Math.abs(t - 0.8) * 2; // 0 centro → 1 extremos
-    const h = 0.085 - edge * 0.045; // centro alto, laterales chicos
-    const w = 0.028 - edge * 0.005;
+    const edge = Math.abs(t - 0.5) * 2; // 0 centro → 1 orillas
+    const smile = edge * edge;
+    const h = 0.032 + (1 - smile) * 0.062;
+    const w = 0.024 + (1 - edge) * 0.005;
     const x = -0.14 + i * 0.03;
-    // Curva suave de sonrisa: extremos un poco más arriba
-    const y = 1.57 + edge * 0.018 + (0.085 - h) * 0.35;
+    const topY = 1.615 + smile * 0.032;
+    const y = topY - h / 2;
     r.box(w, h, 0.022, toothMat, x, y, 0.23, r.teethGroup, { cast: false });
   }
   r.customerGroup.add(r.teethGroup);
