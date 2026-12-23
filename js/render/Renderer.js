@@ -2,9 +2,12 @@
  * Orquestador Three.js — sala modular, optimizado.
  */
 import * as THREE from "three";
+import { instanceStatic } from "./instances.js";
+import { RenderQuality } from "./quality.js";
 import { buildMaterials } from "./materials.js";
 import { attachMeshHelpers } from "./mesh.js";
 import { buildEntities, applyCustomer } from "./entities/index.js";
+import { JUMPSCARE_DURATION, poseJumpscare } from "./entities/jumpscare.js";
 import { setupLights } from "./lights.js";
 import { updateFrame } from "./systems/frameUpdate.js";
 
@@ -25,13 +28,13 @@ export class Renderer {
     this.hoverTable6 = false;
     this.hoverTarget = null;
     this.jumpscare = 0;
-    this.jumpShake = 0;
     this.pointerX = 0.5;
     this.pointerY = 0.5;
     this.lookEnabled = false;
     this.lookingBehind = false;
     this.yaw = 0;
     this.pitch = 0;
+    this.customerPitch = 0;
     this.targetYaw = 0;
     this.targetPitch = 0;
     this.lookHoldX = 0;
@@ -43,8 +46,8 @@ export class Renderer {
     this.interactables = [];
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x140e0a);
-    this.scene.fog = new THREE.FogExp2(0x140e0a, 0.009);
+    this.scene.background = new THREE.Color(0x0a1119);
+    this.scene.fog = new THREE.FogExp2(0x0a1119, 0.009);
 
     this.camera = new THREE.PerspectiveCamera(68, this.w / this.h, 0.05, 50);
     this.camera.position.set(0, 1.55, 0.2);
@@ -58,14 +61,9 @@ export class Renderer {
       powerPreference: "high-performance",
       stencil: false,
     });
-    // Cap de pixel ratio: 1.5 basta y ahorra mucho fill-rate
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.setSize(this.w, this.h, false);
+    this.quality = new RenderQuality(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.35;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.raycaster = new THREE.Raycaster();
     this.ndc = new THREE.Vector2();
@@ -73,10 +71,20 @@ export class Renderer {
     this.root = new THREE.Group();
     this.scene.add(this.root);
 
+    this.canvas.addEventListener("webglcontextrestored", () => { this.quality.dirty = true; });
+
+    this.mobileLook = window.matchMedia("(pointer: coarse), (max-width: 720px)");
+    this.landscape = window.matchMedia("(orientation: landscape)");
+    window.addEventListener("resize", () => this.resize());
+    this.resize();
+  }
+
+  // El primer cuadro del menú no necesita las texturas ni los modelos del turno.
+  prepareRoom() {
+    if (this.roomReady) return;
     attachMeshHelpers(this);
     buildMaterials(this);
     buildEntities(this);
-    setupLights(this);
 
     // Convención legacy: +Z construido → voltear a -Z (Three mira -Z)
     this.root.children.forEach((obj) => {
@@ -88,42 +96,23 @@ export class Renderer {
       for (let i = 0; i < p.count; i++) p.setZ(i, -p.getZ(i));
       p.needsUpdate = true;
     }
-    [
-      this.lamp,
-      this.ovenLight,
-      this.fill,
-      this.counterLight,
-      this.customerLight,
-      this.backLight,
-      this.backLight2,
-      this.doorLight,
-      this.windowLight,
-      this.menuLight,
-      this.neonLight,
-      this.spotLamp,
-    ].forEach((l) => {
-      if (l) l.position.z *= -1;
-    });
-    if (this.spotLamp?.target) this.spotLamp.target.position.z *= -1;
-
-    // Sombras más baratas
-    if (this.lamp?.shadow) {
-      this.lamp.shadow.mapSize.set(512, 512);
-    }
-
-    window.addEventListener("resize", () => this.resize());
-    this.resize();
+    setupLights(this);
+    // Conservar la separación comedor/cocina para el descarte fuera de cámara.
+    instanceStatic(this.root, [
+      this.customerGroup, this.doorPivot, this.freezerGroup, this.ovenGroup,
+      this.coffeeReadyLight, ...Object.values(this.tables).map(t => t.flame),
+    ], obj => Math.sign(obj.matrixWorld.elements[14]));
+    instanceStatic(this.ovenGroup);
+    instanceStatic(this.freezerGroup, [this.freezerDoorPivot]);
+    this.roomReady = true;
   }
 
   isMobileLook() {
-    return (
-      window.matchMedia("(pointer: coarse)").matches ||
-      window.matchMedia("(max-width: 720px)").matches
-    );
+    return this.mobileLook.matches;
   }
 
   isLandscape() {
-    return window.matchMedia("(orientation: landscape)").matches;
+    return this.landscape.matches;
   }
 
   resize() {
@@ -154,10 +143,11 @@ export class Renderer {
     }
 
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(this.w, this.h, false);
+    this.quality.resize();
   }
 
   setCustomer(c) {
+    this.prepareRoom();
     applyCustomer(this, c);
   }
 
@@ -211,7 +201,7 @@ export class Renderer {
     this.lookEnabled = enabled;
     this.pointerX = clientX / this.w;
     this.pointerY = clientY / this.h;
-    this.pick(clientX, clientY);
+    if (enabled) this.pick(clientX, clientY);
     if (!enabled || !driveLook) return;
     if (this.lookHoldX || this.lookHoldY) return;
     const maxYaw = this.maxLookYaw();
@@ -239,18 +229,13 @@ export class Renderer {
   }
 
   triggerJumpscare() {
-    this.jumpscare = 1.8;
-    this.jumpShake = 1;
-    this.jumpGroup.visible = true;
-    if (this.jumpVoid) this.jumpVoid.visible = true;
-    if (this.jumpLight) this.jumpLight.intensity = 16;
-    // Pose inicial ya visible (sin esperar al primer update)
-    this.jumpGroup.position.set(0, 0, -2.45);
-    this.jumpGroup.rotation.set(0, 0, 0);
-    this.jumpGroup.scale.setScalar(1.15);
+    this.prepareRoom();
+    this.root.visible = false;
+    this.jumpscare = JUMPSCARE_DURATION;
+    poseJumpscare(this, 0);
     this._fogBeforeJump = this.scene.fog?.density ?? 0.009;
     this.scene.background.setHex(0x000000);
-    // Fog a 0: el plano negro tapa la sala; densidades altas ocultaban al demonio
+    // Fog a 0: el plano negro tapa la sala; densidades altas ocultaban al espectro
     if (this.scene.fog) {
       this.scene.fog.color.setHex(0x000000);
       this.scene.fog.density = 0;
@@ -258,23 +243,24 @@ export class Renderer {
   }
 
   clearJumpscare() {
+    this.root.visible = true;
     this.jumpscare = 0;
-    this.jumpShake = 0;
     if (this.jumpGroup) this.jumpGroup.visible = false;
     if (this.jumpVoid) this.jumpVoid.visible = false;
-    if (this.jumpLight) this.jumpLight.intensity = 0;
-    this.scene.background.setHex(0x140e0a);
+    this.scene.background.setHex(0x0a1119);
     if (this.scene.fog) {
-      this.scene.fog.color.setHex(0x140e0a);
+      this.scene.fog.color.setHex(0x0a1119);
       this.scene.fog.density = this._fogBeforeJump ?? 0.009;
     }
   }
 
   update(dt, state) {
+    this.prepareRoom();
     updateFrame(this, dt, state);
   }
 
   draw(state) {
+    this.prepareRoom();
     const hour = state?.hourDecimal ?? 23;
     if (this.jumpscare > 0) {
       this.scene.background.setHex(0x000000);
@@ -283,8 +269,10 @@ export class Renderer {
         this.scene.fog.density = 0;
       }
     } else {
-      this.scene.fog.density = hour >= 0 && hour < 5 ? 0.014 : 0.008;
+      this.scene.fog.density = hour >= 0 && hour < 5 ? 0.039 : 0.024;
     }
+    this.renderer.toneMappingExposure = 1.28;
     this.renderer.render(this.scene, this.camera);
+    this.quality.dirty = false;
   }
 }

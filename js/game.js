@@ -1,7 +1,7 @@
 import {
   RULES,
-  NORMAL_CUSTOMERS,
-  ANOMALIES,
+  createCustomerPicker,
+  ruleAtService,
   ACTIONS,
   DEATHS,
 } from "./rules.js";
@@ -9,24 +9,37 @@ import { Renderer } from "./renderer.js";
 import { AudioEngine } from "./audio.js";
 import { MenuScene, VERSION as MENU_VERSION } from "./menu/MenuScene.js";
 import {
-  parseDevPreview,
+  PREVIEW_EVENTS,
   resolvePreviewCustomer,
   listPreviewCustomerIds,
 } from "./devPreview.js";
 
+const JUMPSCARE_KEY = "bella-luna-jumpscare";
+
 export class Game {
-  constructor() {
+  constructor(preview = null) {
     this.canvas = document.getElementById("game");
-    this.menuCanvas = document.getElementById("menu-canvas");
     this.renderer = new Renderer(this.canvas);
-    this.menuScene = new MenuScene(this.menuCanvas);
+    this.menuScene = new MenuScene(this.renderer.renderer);
+    this.quality = this.renderer.quality;
+    const qualitySelect = document.getElementById("quality");
+    qualitySelect.value = this.quality.mode;
+    qualitySelect.onchange = () => {
+      this.quality.setMode(qualitySelect.value);
+      try { localStorage.setItem("bella-luna-quality", this.quality.mode); } catch {}
+    };
+    document.addEventListener("visibilitychange", () => {
+      this.lastTs = 0;
+      this.quality.reset();
+      this.quality.dirty = true;
+    });
     this.audio = new AudioEngine();
 
     const ver = document.getElementById("menu-version");
     if (ver) ver.textContent = MENU_VERSION;
 
     this.devPreview = false;
-    this._previewIds = listPreviewCustomerIds();
+    this._previewIds = [];
     this._previewIndex = 0;
     this.playing = false;
     this.timeMinutes = 22 * 60; // 22:00
@@ -78,23 +91,22 @@ export class Game {
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
 
-    const preview = parseDevPreview();
     if (preview?.kind === "customer") {
-      this.startDevCustomerPreview(preview.id);
+      this.startDevCustomerPreview(preview.id, preview.eventId);
     } else {
       this.showScreen("menu");
-      this.menuScene.setActive(true);
       this._bindMenuAmbienceUnlock();
+      // En navegadores sin periodos de inactividad, la primera carta prepara la sala.
+      window.requestIdleCallback?.(() => this.renderer.prepareRoom());
     }
   }
 
   /** Solo localhost: spawnea cliente sin reloj ni eventos. */
-  startDevCustomerPreview(id = "normal") {
-    const customer = resolvePreviewCustomer(id);
+  startDevCustomerPreview(id, eventId) {
+    const customer = resolvePreviewCustomer(id, eventId);
     if (!customer) {
       console.warn(`[devPreview] no se pudo resolver id="${id}"`);
       this.showScreen("menu");
-      this.menuScene.setActive(true);
       this._bindMenuAmbienceUnlock();
       return;
     }
@@ -102,7 +114,6 @@ export class Game {
     this.devPreview = true;
     this.playing = true;
     this.paused = false;
-    this.timeMinutes = 23 * 60 + 30;
     this.fear = 0;
     this.doorLocked = true;
     this.freezerOpen = false;
@@ -125,46 +136,37 @@ export class Game {
     this.hideWarningBanner();
     this.hideInfoBanner();
     this.updateFearUI();
-    this.updateClockUI();
     this.showScreen("hud");
 
-    this._previewIndex = Math.max(0, this._previewIds.indexOf(customer.previewId));
     this.applyDevPreviewCustomer(customer);
     this._bindDevPreviewKeys();
-
-    console.info(
-      `[devPreview] cliente "${customer.previewId}". [ / ] o ←/→ para ciclar. IDs: ${this._previewIds.join(", ")}`,
-    );
   }
 
   applyDevPreviewCustomer(customer) {
+    this._previewIds = listPreviewCustomerIds(customer.eventId);
+    this._previewIndex = this._previewIds.indexOf(customer.id);
+    this.timeMinutes = (customer.eventId === "pineapple_after" ? 24 : 23) * 60 + 30;
+    this.updateClockUI();
+    this.renderer.setLookingBehind(false);
+    this.syncBehindControls(false);
     this.currentCustomer = customer;
     this.renderer.setCustomer(customer);
     this.showCustomerUI(customer);
-    // Sin acciones de partida: solo mirar el modelo
-    const box = document.getElementById("action-buttons");
-    if (box) {
-      box.innerHTML = "";
-      const note = document.createElement("p");
-      note.className = "hint";
-      note.style.margin = "0.35rem 0 0";
-      note.style.fontSize = "0.7rem";
-      note.textContent = `DEV PREVIEW · ${customer.previewId} · [ ] ciclar`;
-      box.appendChild(note);
-    }
-    this.showInfo(`Preview: ${customer.previewId}`, 3.5);
+    this.showInfo(`Vista previa · ${customer.id}`, 3.5);
     const status = document.getElementById("shift-status");
     if (status) status.textContent = "DEV PREVIEW";
     const note = document.getElementById("ambient-note");
-    if (note) note.textContent = `Preview · ${customer.previewId} · [ ] ciclar plantillas`;
+    if (note) note.textContent = this._previewIds.length === 1
+      ? "Diálogo exclusivo · Esc Salir"
+      : "← / → Cambiar de cliente · Esc Salir";
   }
 
   cycleDevPreview(dir = 1) {
-    if (!this.devPreview || !this._previewIds.length) return;
+    if (!this.devPreview || this._previewIds.length < 2) return;
     const n = this._previewIds.length;
     this._previewIndex = (this._previewIndex + dir + n) % n;
     const id = this._previewIds[this._previewIndex];
-    const customer = resolvePreviewCustomer(id);
+    const customer = resolvePreviewCustomer(id, this.currentCustomer.eventId);
     if (customer) this.applyDevPreviewCustomer(customer);
   }
 
@@ -172,7 +174,7 @@ export class Game {
     if (this._previewKeysBound) return;
     this._previewKeysBound = true;
     window.addEventListener("keydown", (e) => {
-      if (!this.devPreview) return;
+      if (!this.devPreview || e.target.tagName === "SELECT") return;
       if (e.key === "]" || e.key === "ArrowRight") {
         e.preventDefault();
         this.cycleDevPreview(1);
@@ -229,7 +231,24 @@ export class Game {
     if (next) next.disabled = page >= totalPages - 1;
   }
 
+  bindJumpscareOption() {
+    const switches = document.querySelectorAll('input[name="jumpscare"]');
+    this.jumpscareEnabled = true;
+    try { this.jumpscareEnabled = localStorage.getItem(JUMPSCARE_KEY) !== "off"; } catch {}
+
+    for (const control of switches) {
+      control.checked = this.jumpscareEnabled;
+      control.onchange = () => {
+        this.jumpscareEnabled = control.checked;
+        for (const other of switches) other.checked = control.checked;
+        try { localStorage.setItem(JUMPSCARE_KEY, control.checked ? "on" : "off"); } catch {}
+        if (this.playing && control.checked) AudioEngine.prepareJumpscare();
+      };
+    }
+  }
+
   bindUI() {
+    this.bindJumpscareOption();
     document.getElementById("btn-start").onclick = () => this.playEnterThenBriefing();
     document.getElementById("btn-rules-preview").onclick = () => this.showInstructions();
     document.getElementById("btn-letter-next").onclick = () => this.showScreen("intro");
@@ -476,6 +495,13 @@ export class Game {
   }
 
   onPointer(e, click) {
+    // Leer la ficha o ir a elegir una respuesta no debe apartar la vista
+    // del mostrador ni activar la mesa que queda detrás del panel.
+    if (e.target.closest?.("#customer-panel")) {
+      this.hoverTable6 = this.lookingTable6 = false;
+      if (!this.prefersButtonLook()) this.renderer.lookEnabled = false;
+      return;
+    }
     const driveLook = !this.prefersButtonLook();
     this.renderer.setPointer(e.clientX, e.clientY, this.playing && !this.paused, driveLook);
     if (!this.playing || this.paused) {
@@ -526,7 +552,6 @@ export class Game {
 
     // Mantener escena 3D visible durante el acercamiento
     this.menuScene?.setActive(true);
-    if (this.canvas) this.canvas.style.opacity = "0";
 
     const enterDur = 2.85;
     this.audio?.menuApproach?.(enterDur);
@@ -596,7 +621,12 @@ export class Game {
     });
     const onMenu = name === "menu";
     this.menuScene?.setActive(onMenu);
-    if (this.canvas) this.canvas.style.opacity = onMenu ? "0" : "1";
+    this.quality.dirty = true;
+    this.quality.reset();
+    if (onMenu || name === "letter") {
+      this.renderer.clearJumpscare();
+      this.audio.stopJumpscare();
+    }
 
     // Sonido de papel al abrir carta / instrucciones / reglamento
     if (name === "letter" || name === "intro" || name === "rules") {
@@ -607,6 +637,7 @@ export class Game {
   pauseGame() {
     if (!this.playing || this.paused) return;
     this.paused = true;
+    this.canvas.style.cursor = "default";
     this.setEyesClosed(false);
     this.renderer?.clearLookHold();
     this.audio?.click?.();
@@ -641,6 +672,8 @@ export class Game {
     await this.audio.init();
     this.audio.resume();
     this.audio.startAmbience();
+    // Cargar la toma local al empezar el turno sin bloquear el primer cuadro.
+    if (this.jumpscareEnabled) AudioEngine.prepareJumpscare();
 
     this.playing = true;
     this.paused = false;
@@ -661,7 +694,7 @@ export class Game {
     this.coffeeCooldown = 0;
     this.coffeeReadyAnnounced = true;
     this.syncCoffeeReadyLight();
-    // Negligencia deliberada (regla 13): 8–10 s en mal estado → jumpscare
+    // Negligencia deliberada (regla 13): 8–10 s en mal estado → derrota
     this.neglectFreezer = 0;
     this.neglectOven = 0;
     this.neglectDoor = 0;
@@ -682,6 +715,7 @@ export class Game {
     this.eyesClosed = false;
     this.eyesClosedNeeded = false;
     this.currentCustomer = null;
+    this.pickCustomer = createCustomerPicker();
     this.customerAttendTimer = 0;
     this.customerAttendTicks = 0;
     this.customerQueueTimer = 6;
@@ -818,7 +852,7 @@ export class Game {
       return;
     }
 
-    // Apagar manualmente: si lo dejas apagado ~8–10 s → jumpscare (regla 13)
+    // Apagar manualmente: si lo dejas apagado ~8–10 s → derrota (regla 13)
     this.ovenOn = false;
     this.ovenOffDeadline = 0;
     this.neglectOven = 0;
@@ -1013,49 +1047,8 @@ export class Game {
   spawnCustomer() {
     if (this.currentCustomer || this.phoneActive) return;
 
-    const hour = this.getDisplayHour();
-    const pastMidnight = hour >= 0 && hour < 6;
-    const beforeMidnight = hour >= 22 && hour < 24;
-    const isDeepNight = pastMidnight || hour >= 23;
-    const calm = this.isCalmHour();
     const witching = this.isWitchingHour();
-
-    const anomalyPool = () =>
-      ANOMALIES.filter((a) => {
-        if (a.requiresAfterMidnight && !pastMidnight) return false;
-        if (a.requiresBeforeMidnight && !beforeMidnight) return false;
-        return true;
-      });
-
-    let customer;
-
-    if (calm) {
-      // 22:00–23:00: solo clientes normales
-      const pick = NORMAL_CUSTOMERS[Math.floor(Math.random() * NORMAL_CUSTOMERS.length)];
-      customer = { ...pick, anomaly: false };
-    } else if (witching) {
-      // 03:00–04:00: solo anomalías
-      const pool = anomalyPool();
-      if (pool.length) {
-        const pick = pool[Math.floor(Math.random() * pool.length)];
-        customer = { ...pick, anomaly: true };
-      }
-    } else {
-      const anomalyChance = 0.3 + (isDeepNight ? 0.28 : 0) + this.fear * 0.002;
-      if (Math.random() < anomalyChance) {
-        const pool = anomalyPool();
-        if (pool.length) {
-          const pick = pool[Math.floor(Math.random() * pool.length)];
-          customer = { ...pick, anomaly: true };
-        }
-      }
-    }
-
-    if (!customer) {
-      const pick = NORMAL_CUSTOMERS[Math.floor(Math.random() * NORMAL_CUSTOMERS.length)];
-      customer = { ...pick, anomaly: false };
-    }
-
+    const customer = this.pickCustomer(this.getDisplayHour(), this.fear);
     this.currentCustomer = customer;
     this.customerAttendTimer = 0;
     this.customerAttendTicks = 0;
@@ -1077,20 +1070,53 @@ export class Game {
   showCustomerUI(customer) {
     const panel = document.getElementById("customer-panel");
     panel.classList.remove("hidden");
+    document.getElementById("customer-label").textContent = customer.label;
     document.getElementById("customer-desc").textContent = customer.desc;
     document.getElementById("customer-order").textContent = customer.order;
 
-    const actions = ["serve_pizza", "serve_garlic", "serve_lookaway", "refuse"];
+    const actions = this.devPreview
+      ? (this._previewIds.length > 1 ? ["previous", "next"] : [])
+      : ["serve_pizza", "serve_garlic", "serve_lookaway", "refuse"];
     const box = document.getElementById("action-buttons");
     box.innerHTML = "";
+    if (this.devPreview) {
+      const tools = document.createElement("div");
+      tools.className = "preview-tools";
+      const select = document.createElement("select");
+      select.className = "preview-event";
+      select.setAttribute("aria-label", "Anomalía de prueba");
+      for (const [id, label] of Object.entries(PREVIEW_EVENTS)) select.add(new Option(label, id));
+      select.value = customer.eventId;
+      select.onchange = () => this.applyDevPreviewCustomer(resolvePreviewCustomer(customer.id, select.value));
+      tools.appendChild(select);
+      if (!customer.traits.claimsManager) {
+        const refresh = document.createElement("button");
+        refresh.className = "btn small preview-order";
+        refresh.textContent = "↻ Otro pedido";
+        refresh.onclick = () => {
+          const next = resolvePreviewCustomer(customer.id, customer.eventId);
+          customer.order = next.order;
+          document.getElementById("customer-order").textContent = next.order;
+          this.syncLookPadLift();
+        };
+        tools.appendChild(refresh);
+      }
+      box.appendChild(tools);
+    }
     actions.forEach((key) => {
-      const a = ACTIONS[key];
       const btn = document.createElement("button");
       btn.className = "btn small";
-      btn.textContent = `${a.icon} ${a.label}`;
-      btn.onclick = () => this.resolveCustomer(key);
+      if (this.devPreview) {
+        btn.textContent = key === "previous" ? "← Anterior" : "Siguiente →";
+        btn.onclick = () => this.cycleDevPreview(key === "previous" ? -1 : 1);
+      } else {
+        const a = ACTIONS[key];
+        btn.textContent = `${a.icon} ${a.label}`;
+        btn.onclick = () => this.resolveCustomer(key);
+      }
       box.appendChild(btn);
     });
+    panel.scrollTop = 0;
     this.syncLookPadLift();
   }
 
@@ -1100,13 +1126,10 @@ export class Game {
     if (!c) return;
     this.audio.click();
 
-    const correct = c.correct;
-    let ok = action === correct;
+    const rule = ruleAtService(c, this.getDisplayHour());
     const wasQuick = this.customerAttendTicks === 0;
 
-    // casos especiales: servir pizza a ojos rojos es malo, etc. ya cubierto por correct
-
-    if (ok) {
+    if (action === rule.correct) {
       if (action === "refuse" || action === "serve_lookaway" || action === "serve_garlic") {
         this.refusedCount++;
         this.showInfo(c.anomaly ? "Hiciste lo correcto. Se va… despacio." : "Pedido atendido.");
@@ -1118,12 +1141,12 @@ export class Game {
       if (wasQuick) this.addFear(-5);
       this.clearCustomer();
     } else {
-      if (c.anomaly && c.wrongDeath) {
-        this.die("customer", c.wrongDeath, `Regla relacionada: ${c.ruleBroken || "juicio"}`);
+      if (c.anomaly && rule.wrongDeath) {
+        this.die("customer", rule.wrongDeath, `Regla relacionada: ${rule.ruleBroken || "juicio"}`);
       } else {
         this.showInfo("Eso no era lo que pedían… sientes que algo se tensa en el aire.");
         this.addFear(18);
-        this.flashBlood();
+        if (this.playing) this.flashDamage();
         this.clearCustomer();
       }
     }
@@ -1185,7 +1208,7 @@ export class Game {
   addFear(n) {
     this.fear = Math.max(0, Math.min(100, this.fear + n));
     this.updateFearUI();
-    // Cordura a 0% → jumpscare
+    // Cordura a 0% → derrota
     if (n > 0 && this.playing && !this.paused && this.fear >= 100) {
       this.die("fear");
     }
@@ -1271,15 +1294,18 @@ export class Game {
   }
 
   updateClockUI() {
-    let m = this.timeMinutes;
-    if (m >= 24 * 60) m -= 24 * 60;
+    const minute = Math.floor(this.timeMinutes);
+    if (minute === this.displayedMinute) return;
+    this.displayedMinute = minute;
+    const m = minute % (24 * 60);
     const hh = String(Math.floor(m / 60)).padStart(2, "0");
     const mm = String(Math.floor(m % 60)).padStart(2, "0");
     document.getElementById("clock").textContent = `${hh}:${mm}`;
   }
 
-  flashBlood() {
+  flashDamage({ spectral = false } = {}) {
     const el = document.getElementById("blood-flash");
+    el.classList.toggle("spectral", spectral);
     el.classList.add("on");
     setTimeout(() => el.classList.remove("on"), 700);
   }
@@ -1292,7 +1318,7 @@ export class Game {
     this.paused = false;
     this.renderer?.clearLookHold?.();
 
-    // Solo jumpscare a pantalla: ocultar HUD y overlays de UI
+    // Ocultar los controles y avisos antes del final del turno.
     document.getElementById("screen-hud")?.classList.remove("active");
     document.getElementById("screen-pause")?.classList.remove("active");
     document.getElementById("screen-rules")?.classList.remove("active");
@@ -1301,19 +1327,24 @@ export class Game {
     document.getElementById("info-banner")?.classList.add("hidden");
     document.getElementById("customer-panel")?.classList.add("hidden");
     document.getElementById("phone-ui")?.classList.add("hidden");
-    if (this.canvas) this.canvas.style.opacity = "1";
-
-    this.audio.jumpscare();
-    this.renderer.triggerJumpscare();
-    this.flashBlood();
 
     const d = DEATHS[kind] || DEATHS.fear;
     const title = document.getElementById("end-title");
-    title.textContent = d.title;
+    document.getElementById("screen-end").classList.toggle("simple-loss", !this.jumpscareEnabled);
+    title.textContent = this.jumpscareEnabled ? d.title : "Perdiste";
     title.classList.remove("win");
     document.getElementById("end-message").textContent = customMsg || d.message;
     document.getElementById("end-detail").textContent = customDetail || d.detail;
 
+    if (!this.jumpscareEnabled) {
+      document.getElementById("blood-flash").classList.remove("on", "spectral");
+      this.showScreen("end");
+      return;
+    }
+
+    this.audio.jumpscare();
+    this.renderer.triggerJumpscare();
+    this.flashDamage({ spectral: true });
     setTimeout(() => this.showScreen("end"), 900);
   }
 
@@ -1323,6 +1354,7 @@ export class Game {
     document.getElementById("screen-pause").classList.remove("active");
     this.audio.winChime();
     const d = DEATHS.win;
+    document.getElementById("screen-end").classList.remove("simple-loss");
     const title = document.getElementById("end-title");
     title.textContent = d.title;
     title.classList.add("win");
@@ -1375,8 +1407,8 @@ export class Game {
 
     if ((this.coffeeCooldown ?? 0) > 0) {
       this.coffeeCooldown = Math.max(0, this.coffeeCooldown - dt);
-      this.syncCoffeeReadyLight();
       if (this.coffeeCooldown <= 0 && !this.coffeeReadyAnnounced) {
+        this.syncCoffeeReadyLight();
         this.coffeeReadyAnnounced = true;
         this.showInfo("La cafetera está lista otra vez.", 2.2);
       }
@@ -1445,7 +1477,7 @@ export class Game {
       this.eventCooldown = 0;
     }
 
-    // —— Negligencia deliberada (regla 13): aviso a ~45%, jumpscare a 8–10 s ——
+    // —— Negligencia deliberada (regla 13): aviso a ~45%, derrota a 8–10 s ——
     if (this.freezerOpen && !this.freezerAutoPhase && this.neglectFreezerLimit > 0) {
       this.neglectFreezer += dt;
       if (!this.neglectFreezerWarned && this.neglectFreezer >= this.neglectFreezerLimit * 0.45) {
@@ -1702,26 +1734,31 @@ export class Game {
     this.updateBanners(dt);
 
     const note = document.getElementById("ambient-note");
+    let message;
     if (!this.ovenOn && this.ovenOffDeadline > 0) {
-      note.textContent = 'Horno apagado.';
+      message = 'Horno apagado.';
     } else if (this.freezerAutoPhase === "must_close") {
-      note.textContent = 'Cierra el congelador.';
+      message = 'Cierra el congelador.';
     } else if (this.freezerAutoPhase === "grace") {
-      note.textContent = "El congelador quedó abierto…";
-    } else if (this.freezerKnock) note.textContent = "Algo golpea el metal del congelador…";
-    else if (this.flickerIntensity > 0) note.textContent = "El neón chisporrotea.";
-    else if (!this.ovenOn) note.textContent = "El horno está apagado.";
-    else if (this.isWitchingHour()) note.textContent = "Las tres. Todo empuja a la vez.";
-    else if (hour >= 0 && hour < 4) note.textContent = "La lluvia no debería sonar así.";
-    else if (calm) note.textContent = "Turno tranquilo. Todavía.";
-    else note.textContent = "Huele a orégano y a algo más viejo.";
+      message = "El congelador quedó abierto…";
+    } else if (this.freezerKnock) message = "Algo golpea el metal del congelador…";
+    else if (this.flickerIntensity > 0) message = "El neón chisporrotea.";
+    else if (!this.ovenOn) message = "El horno está apagado.";
+    else if (this.isWitchingHour()) message = "Las tres. Todo empuja a la vez.";
+    else if (hour >= 0 && hour < 4) message = "La lluvia no debería sonar así.";
+    else if (calm) message = "Turno tranquilo. Todavía.";
+    else message = "Huele a orégano y a algo más viejo.";
 
-    document.getElementById("shift-status").textContent =
+    if (note.textContent !== message) note.textContent = message;
+    const status = document.getElementById("shift-status");
+    const label =
       this.isWitchingHour()
         ? "LAS TRES"
         : hour >= 0 && hour < 6
           ? "MADRUGADA"
           : "ABIERTO";
+
+    if (status.textContent !== label) status.textContent = label;
 
     this.renderer.update(dt, {
       flickerIntensity: this.flickerIntensity,
@@ -1736,18 +1773,25 @@ export class Game {
   }
 
   loop(ts) {
-    const dt = Math.min(0.05, (ts - (this.lastTs || ts)) / 1000);
+    requestAnimationFrame(this.loop);
+    if (document.hidden) return;
+    const elapsed = (ts - (this.lastTs || ts)) / 1000;
     this.lastTs = ts;
-    if (this.menuScene?.active) {
+    const dt = Math.min(0.05, elapsed);
+    if (this.menuScene.active) {
+      this.quality.sample(elapsed);
       this.menuScene.update(dt);
       this.menuScene.draw();
-    } else {
-      this.update(dt);
-      this.renderer.draw({
-        hourDecimal: this.getHourDecimal(),
-        hoverTable6: this.hoverTable6,
-      });
+      return;
     }
-    requestAnimationFrame(this.loop);
+
+    // Mantener el último cuadro en pausa, cartas y final, salvo al redimensionar.
+    const animating = (this.playing && !this.paused) || this.renderer.jumpscare > 0;
+    if (!animating && !this.quality.dirty) return;
+    this.update(dt);
+    // Con los ojos cerrados los eventos y el reloj sí avanzan.
+    if (this.eyesClosed && !this.renderer.jumpscare) return;
+    if (animating) this.quality.sample(elapsed);
+    this.renderer.draw({ hourDecimal: this.getHourDecimal() });
   }
 }

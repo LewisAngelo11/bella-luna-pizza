@@ -44,7 +44,7 @@ Inspirado en juegos de “sigue las reglas” (tipo *No, I’m not a Human*, *Ir
 
 ## Demostración
 
-Capturas del turno nocturno en Bella Luna Pizza:
+Estas capturas muestran el turno nocturno de una versión anterior de Bella Luna Pizza.
 
 <p align="center">
   <img src="assets/demo-menu.jpg" alt="Menú principal — Bella Luna Pizza bajo la luna" width="720" /><br />
@@ -94,6 +94,36 @@ python3 -m http.server 8080
 Abre [http://localhost:8080](http://localhost:8080).
 
 También vale cualquier servidor estático (`npx serve`, Live Server de VS Code/Cursor, etc.).
+
+### Gráficos y rendimiento
+
+En **Gráficos**, el modo **Automáticos** adapta la resolución a la fluidez del juego. **Ahorro** reduce los píxeles que se dibujan por fotograma y **Alta resolución** prioriza la nitidez. El navegador guarda la elección para la próxima partida.
+
+En los tres modos, la sombra del cliente sobre el mostrador depende de la visita. Para comprobar la diferencia en local, compara al repartidor [con sombra](http://localhost:8080/?preview=courier) y [sin sombra](http://localhost:8080/?preview=no_shadow&face=courier).
+
+La [prueba de gráficos](http://localhost:8080/tests/render.html) comprueba los cambios de cliente, las interacciones y la resolución adaptativa. También muestra las llamadas de dibujo por escena.
+
+### Jugar sin jumpscare
+
+Desactiva **Jumpscare al perder** en el menú principal o en pausa. Si pierdes, verás «Perdiste» y los botones para reintentar o volver al menú de inmediato, sin animación, grito ni destello. Las reglas del turno siguen iguales.
+
+El jumpscare está activado por defecto. El navegador recuerda tu elección para las siguientes partidas. El visor de desarrollo tiene sus propios controles.
+
+### Vista previa de clientes
+
+Abre [la vista previa local](http://localhost:8080/?preview=normal) y selecciona una anomalía en la tarjeta. **Anterior** y **Siguiente** o las flechas **←** y **→** cambian al cliente y conservan la anomalía. Hay once personajes porque [la pareja mayor](http://localhost:8080/?preview=couple) entra junta. Al seleccionar [Falso gerente](http://localhost:8080/?preview=manager) aparece siempre el hombre del delantal. Elige otra opción para volver a recorrer los personajes. Pulsa **Esc** para volver al menú.
+
+Pulsa **Otro pedido** para cambiar la comanda sin cambiar de cliente ni de anomalía. Si eliges piña, verás un pedido con piña a las [23:30](http://localhost:8080/?preview=early_pineapple) o a las [00:30](http://localhost:8080/?preview=pineapple). El diálogo del gerente es fijo. El reloj y las decisiones están desactivados en esta vista. Para probar la selección aleatoria y las reglas horarias sin abrir el navegador, ejecuta `node tests/customers.mjs`.
+
+### Vista previa del jumpscare
+
+Abre el [visor local del jumpscare](http://localhost:8080/?preview=jumpscare). El espectro aparece quieto y el sonido empieza desactivado. **Reproducir animación** muestra una sola pasada de 1,8 segundos. **Activar sonido** habilita el grito para la próxima reproducción. Puedes silenciarlo de inmediato con **Desactivar sonido**.
+
+La vista previa usa el mismo modelo, la misma animación y el mismo grito que la partida. La reverberación estéreo continúa 1,5 segundos después de la animación y se desvanece sobre la pantalla de derrota. El audio dura 3,3 segundos en total. Volver al menú o reintentar interrumpe el eco.
+
+**Detener** o **Esc** devuelve el modelo al reposo. En reposo, **Esc** vuelve al menú. Al ocultar la pestaña se detiene la reproducción y se desactiva el sonido.
+
+La [prueba de audio](http://localhost:8080/tests/audio.html) comprueba la sincronización, los niveles y el final del eco a 44,1 y 48 kHz sin reproducir sonido por los altavoces.
 
 ### Flujo de partida
 
@@ -151,7 +181,9 @@ Llegar a las **06:00** sin morir. Cada error grave puede acabar el turno al inst
 
 ### Clientes
 
-Hay dos tipos:
+La misma persona puede hacer un pedido normal o llegar sin sombra, con los ojos rojos o con demasiados dientes. Los pedidos cambian en cada visita. El juego evita repetir los tres últimos pedidos de comida del turno y el último de cada cliente. Solo el hombre del delantal puede decir «El gerente me mandó» y también puede venir a pedir una pizza.
+
+Cualquier cliente puede pedir piña. La hora que cuenta es la del servicio. Si el pedido llegó a las 23:59 y el reloj ya marca las 00:00, hay que rechazarlo.
 
 | Tipo | Qué hacer |
 |---|---|
@@ -206,7 +238,8 @@ El HUD muestra un medidor (cordura vs miedo). Acertar baja la tensión; fallar l
 | **HTML / CSS** | UI, menús, overlays, HUD |
 | **JavaScript (ES modules)** | Lógica de juego, reglas, loop |
 | **Three.js** (`vendor/three.module.js`) | Escena 3D, luces, entidades |
-| **Web Audio API** | Sonido procedural (sin assets de audio externos) |
+| **simplex-noise 4.0.3** ([licencia MIT](vendor/simplex-noise.LICENSE)) | Ruido 2D para texturas y efectos atmosféricos |
+| **Web Audio API** | Ambiente y efectos sintetizados, con una grabación vocal local para el espectro |
 
 Sin bundler ni framework: clona, sirve estático y listo.
 
@@ -218,13 +251,17 @@ Sin bundler ni framework: clona, sirve estático y listo.
 bella-luna-pizza/
 ├── index.html              # Entrada + pantallas UI
 ├── css/style.css           # Estilos
-├── assets/                 # Iconos, favicon y capturas de demostración
-├── vendor/three.module.js  # Three.js vendoreado
+├── assets/                 # Iconos, capturas y voz del espectro
+├── vendor/                 # Copias locales de Three.js y simplex-noise
+├── tests/render.html       # Pruebas de gráficos en el navegador
+├── tests/audio.html        # Prueba de sonido sin altavoces
 ├── js/
 │   ├── main.js             # Boot
 │   ├── game.js             # Loop, turno, eventos, clientes
 │   ├── rules.js            # Reglamento, clientes, anomalías, muertes
-│   ├── audio.js            # Motor de audio procedural
+│   ├── audio.js            # Motor de audio del juego
+│   ├── specterScream.js    # Procesamiento de la voz del espectro
+│   ├── jumpscareTiming.js  # Tiempos comunes de voz y animación
 │   ├── renderer.js         # Facade del renderer
 │   ├── menu/MenuScene.js   # Menú 3D de fondo
 │   └── render/             # Escena, luces, entidades 3D
@@ -275,7 +312,7 @@ Si aún no hay archivo `LICENSE` en la raíz, añade uno al publicar (por ejempl
 - **Juego / código:** Bella Luna Pizza  
 - **Render:** [Three.js](https://threejs.org/)  
 - **Fuentes:** Cinzel, IBM Plex Mono, Special Elite (Google Fonts)  
-- **Sonido:** Web Audio API (síntesis procedural)
+- El grito del espectro usa [Horror shrieks woman](https://freesound.org/people/AderuMoro/sounds/320740/) de [AderuMoro](https://www.youtube.com/user/AderuMoro), publicado bajo [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). La [toma local](assets/audio/scream.wav) combina el ataque y el final de un grito de la grabación original, con un ajuste de tono y ecualización. El juego añade distorsión y eco al preparar la mezcla.
 
 ---
 

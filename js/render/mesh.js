@@ -6,7 +6,7 @@ export function attachMeshHelpers(r) {
   r._matCache = new Map();
 
   r.mat = (color, opts = {}) => {
-    const key = `${color}|${opts.emissive ?? ""}|${opts.opacity ?? ""}|${opts.roughness ?? ""}|${opts.metalness ?? ""}|${opts.side ?? ""}`;
+    const key = `${color}|${opts.emissive ?? ""}|${opts.opacity ?? ""}|${opts.roughness ?? ""}|${opts.metalness ?? ""}|${opts.side ?? ""}|${opts.map?.id ?? ""}|${opts.emissiveIntensity ?? ""}`;
     if (r._matCache.has(key)) return r._matCache.get(key);
     const m = new THREE.MeshStandardMaterial({
       color,
@@ -17,7 +17,7 @@ export function attachMeshHelpers(r) {
       transparent: opts.opacity != null && opts.opacity < 1,
       opacity: opts.opacity ?? 1,
       side: opts.side ?? THREE.FrontSide,
-      map: opts.map,
+      map: opts.map ?? null,
     });
     r._matCache.set(key, m);
     return m;
@@ -72,14 +72,4 @@ export function attachMeshHelpers(r) {
     return mesh;
   };
 
-  r.addPizza = (x, y, z, parent = r.root, scale = 1) => {
-    const crust = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28 * scale, 0.28 * scale, 0.04 * scale, 12),
-      r.mat(0xc45a20, { roughness: 0.85 }),
-    );
-    crust.position.set(x, y, z);
-    crust.castShadow = false;
-    parent.add(crust);
-    return crust;
-  };
 }

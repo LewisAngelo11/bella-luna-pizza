@@ -29,7 +29,7 @@ export function buildMaterials(r) {
     woodMap.repeat.set(2.2, 2.2);
 
     const plasterMap = texCanvas((ctx, w, h) => {
-      ctx.fillStyle = "#3d281c";
+      ctx.fillStyle = "#5a4136";
       ctx.fillRect(0, 0, w, h);
       for (let i = 0; i < 2200; i++) {
         const v = Math.random();
@@ -64,11 +64,11 @@ export function buildMaterials(r) {
           const dark = (x + y) % 2 === 0;
           const g = ctx.createLinearGradient(x * s, y * s, (x + 1) * s, (y + 1) * s);
           if (dark) {
-            g.addColorStop(0, "#221610");
-            g.addColorStop(1, "#140e0a");
+            g.addColorStop(0, "#24202a");
+            g.addColorStop(1, "#191620");
           } else {
-            g.addColorStop(0, "#3a261c");
-            g.addColorStop(1, "#2a1a12");
+            g.addColorStop(0, "#614b40");
+            g.addColorStop(1, "#523c34");
           }
           ctx.fillStyle = g;
           ctx.fillRect(x * s, y * s, s, s);
@@ -106,7 +106,7 @@ export function buildMaterials(r) {
       ctx.fillStyle = "#2a1810";
       ctx.fillRect(0, 0, w, h);
       const bw = 64;
-      const bh = 28;
+      const bh = 32;
       for (let row = 0; row < h / bh + 1; row++) {
         const off = (row % 2) * (bw / 2);
         for (let col = -1; col < w / bw + 1; col++) {
@@ -123,33 +123,12 @@ export function buildMaterials(r) {
     brickMap.repeat.set(3, 2);
 
     const clothMap = texCanvas((ctx, w, h) => {
-      ctx.fillStyle = "#7a2828";
+      ctx.fillStyle = "#982b26";
       ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 40; i++) {
-        ctx.strokeStyle = `rgba(40,10,10,${0.08 + Math.random() * 0.12})`;
-        ctx.beginPath();
-        ctx.moveTo(0, Math.random() * h);
-        ctx.lineTo(w, Math.random() * h);
-        ctx.stroke();
-      }
-      for (let i = 0; i < 200; i++) {
-        ctx.fillStyle = `rgba(255,200,160,${Math.random() * 0.04})`;
-        ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
-      }
-    }, 256, 256);
-
-    const paperMap = texCanvas((ctx, w, h) => {
-      ctx.fillStyle = "#e4d4b4";
-      ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 900; i++) {
-        ctx.fillStyle = `rgba(120,80,40,${Math.random() * 0.06})`;
-        ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
-      }
-      ctx.fillStyle = "rgba(160,40,30,0.12)";
-      ctx.fillRect(20, 20, w - 40, 8);
+      ctx.fillStyle = "rgba(255,206,150,0.34)";
       for (let i = 0; i < 12; i++) {
-        ctx.fillStyle = `rgba(60,40,20,${0.15 + Math.random() * 0.1})`;
-        ctx.fillRect(30, 50 + i * 28, w - 80 - Math.random() * 40, 3);
+        ctx.fillRect(i * w / 12, 0, w / 24, h);
+        ctx.fillRect(0, i * h / 12, w, h / 24);
       }
     }, 256, 256);
 
@@ -163,35 +142,22 @@ export function buildMaterials(r) {
         map: plasterMap, bumpMap: plasterBump, bumpScale: 0.035, roughness: 0.93, color: 0xffffff,
       }),
       floor: new THREE.MeshStandardMaterial({
-        map: tileMap, bumpMap: tileBump, bumpScale: 0.05, roughness: 0.72, metalness: 0.05, color: 0xffffff,
+        map: tileMap, bumpMap: tileBump, bumpScale: 0.05, roughness: 0.48, metalness: 0.09, color: 0xffffff,
       }),
       wood: new THREE.MeshStandardMaterial({
         map: woodMap, bumpMap: woodBump, bumpScale: 0.04, roughness: 0.78, color: 0xffffff,
       }),
       woodDark: new THREE.MeshStandardMaterial({
-        color: 0x2a1810, roughness: 0.88, map: woodMap, bumpMap: woodBump, bumpScale: 0.03,
+        color: 0x806b68, roughness: 0.88, map: woodMap, bumpMap: woodBump, bumpScale: 0.03,
       }),
       metal: new THREE.MeshStandardMaterial({
-        map: metalMap, roughness: 0.32, metalness: 0.78, color: 0xffffff,
+        map: metalMap, roughness: 0.41, metalness: 0.47, color: 0xffffff,
       }),
       metalDark: new THREE.MeshStandardMaterial({ color: 0x3a4248, roughness: 0.38, metalness: 0.7 }),
       oven: new THREE.MeshStandardMaterial({
         color: 0xffffff, roughness: 0.85, map: brickMap, bumpMap: brickBump, bumpScale: 0.06,
       }),
-      brick: new THREE.MeshStandardMaterial({
-        map: brickMap, bumpMap: brickBump, bumpScale: 0.05, roughness: 0.9, color: 0xffffff,
-      }),
-      door: new THREE.MeshStandardMaterial({ color: 0x3a2214, roughness: 0.82, map: woodMap }),
-      paper: new THREE.MeshStandardMaterial({ map: paperMap, roughness: 0.95, color: 0xffffff }),
       cloth: new THREE.MeshStandardMaterial({ map: clothMap, roughness: 0.92, color: 0xffffff }),
-      skin: new THREE.MeshStandardMaterial({ color: 0xb8886c, roughness: 0.65 }),
-      ice: new THREE.MeshStandardMaterial({
-        color: 0xa8d0e8, roughness: 0.22, metalness: 0.15, transparent: true, opacity: 0.5,
-        emissive: 0x224466, emissiveIntensity: 0.18,
-      }),
-      glass: new THREE.MeshStandardMaterial({
-        color: 0x88aacc, roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.32,
-      }),
       ceramic: new THREE.MeshStandardMaterial({ color: 0xe8e0d4, roughness: 0.35, metalness: 0.05 }),
       wax: new THREE.MeshStandardMaterial({ color: 0xf0e0b8, roughness: 0.7 }),
     };

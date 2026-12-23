@@ -33,3 +33,32 @@ export function bumpFromColor(colorTex, amount = 1) {
   t.repeat.copy(colorTex.repeat);
   return t;
 }
+
+// Reutilizar el mismo degradado para luces difusas y partículas de borde suave.
+let halo;
+export function softDisc() {
+  if (!halo) {
+    halo = texCanvas((ctx) => {
+      const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, "white");
+      g.addColorStop(0.16, "rgba(255,255,255,0.58)");
+      g.addColorStop(0.47, "rgba(255,255,255,0.18)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+    }, 128, 128);
+    halo.wrapS = halo.wrapT = THREE.ClampToEdgeWrapping;
+  }
+  return halo;
+}
+
+export function glow(parent, color, opacity, x, y, z, width, height = width) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: softDisc(), color, transparent: true, opacity,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  }));
+  sprite.position.set(x, y, z);
+  sprite.scale.set(width, height, 1);
+  parent.add(sprite);
+  return sprite;
+}

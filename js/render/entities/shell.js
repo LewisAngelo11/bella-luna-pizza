@@ -12,8 +12,8 @@ export function buildShell(r) {
   // Pared fondo comedor
   r.box(12, 3.4, 0.25, r.mats.wall, 0, 1.7, 13.2);
   // Pared fondo cocina — hueco estrecho (~1.4) para la puerta
-  r.box(5.15, 3.4, 0.28, r.mats.wall, -3.55, 1.7, -7.2);
-  r.box(5.15, 3.4, 0.28, r.mats.wall, 3.55, 1.7, -7.2);
+  r.box(5.55, 3.4, 0.28, r.mats.wall, -3.55, 1.7, -7.2);
+  r.box(5.55, 3.4, 0.28, r.mats.wall, 3.55, 1.7, -7.2);
   r.box(1.5, 0.9, 0.28, r.mats.wall, 0, 2.95, -7.2);
 
   // Laterales a todo lo largo
@@ -37,7 +37,7 @@ export function buildShell(r) {
 
   // Friso medio
   r.box(12, 0.08, 0.06, r.mats.woodDark, 0, 1.15, 13.08);
-  r.box(12, 0.08, 0.06, r.mats.woodDark, 0, 1.15, -7.08);
+  for (const x of [-3.35, 3.35]) r.box(4.82, 0.08, 0.06, r.mats.woodDark, x, 1.15, -7.04);
   r.box(0.06, 0.08, 21, r.mats.woodDark, -5.58, 1.15, 3);
   r.box(0.06, 0.08, 21, r.mats.woodDark, 5.58, 1.15, 3);
 

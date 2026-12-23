@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Prueba de audio · Bella Luna</title>
+<h1>Grito del espectro</h1>
+<p>Prueba sin salida a los altavoces.</p>
+<pre id="report"></pre>
+<script type="module">
+  import { AudioEngine } from "../js/audio.js";
+  import { FIRST_CRY, RECOIL, SECOND_CRY, JUMPSCARE_DURATION, JUMPSCARE_AUDIO_DURATION } from "../js/jumpscareTiming.js";
+
+  const report = document.querySelector("#report");
+  function check(condition, label) {
+    if (!condition) throw new Error(label);
+  }
+
+  async function test(rate, offset) {
+    const ctx = new OfflineAudioContext(2, Math.ceil(rate * (JUMPSCARE_AUDIO_DURATION + .1)), rate);
+    const audio = new AudioEngine();
+    await audio.init(ctx);
+    check(await audio.jumpscare(offset), "No se pudo iniciar el grito");
+    const result = await ctx.startRendering();
+    const left = result.getChannelData(0), right = result.getChannelData(1);
+    let peak = 0, width = 0;
+    for (let i = 0; i < result.length; i++) {
+      peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
+      width += Math.abs(left[i] - right[i]);
+      if (i > (JUMPSCARE_AUDIO_DURATION - offset + .01) * rate) {
+        check(left[i] === 0 && right[i] === 0, "Sonido después del fundido");
+      }
+    }
+    check(peak > .15 && peak < .6, "Pico fuera del margen");
+    check(width / rate > .01, "Sin reflejos estéreo");
+    function rms(t) {
+      const begin = Math.round((t - offset - .025) * rate);
+      const n = Math.round(rate * .05);
+      let power = 0;
+      for (let i = begin; i < begin + n; i++) power += left[i]**2 + right[i]**2;
+      return Math.sqrt(power / (2*n));
+    }
+    check(Math.min(rms(FIRST_CRY), rms(SECOND_CRY)) > rms(RECOIL), "Ataques desincronizados");
+    const tail = rms(JUMPSCARE_DURATION + .2);
+    const fading = rms(JUMPSCARE_DURATION + .8);
+    check(tail > .008 && tail < rms(1.5), "Reverberación después de la animación");
+    check(fading > .001 && fading < tail && rms(JUMPSCARE_AUDIO_DURATION - .05) < .001,
+      "Desvanecimiento del eco");
+    report.textContent += rate + " Hz · inicio en " + offset + " s · pico " +
+      (20*Math.log10(peak)).toFixed(1) + " dBFS · correcto\n";
+  }
+
+  try {
+    const muted = new AudioEngine();
+    await muted.init(new OfflineAudioContext(2, 4800, 48000));
+    const pending = AudioEngine.prepareJumpscare();
+    const interrupted = muted.jumpscare();
+    muted.enabled = false;
+    check(pending === AudioEngine.prepareJumpscare(), "Carga duplicada");
+    const take = await pending;
+    check(!(await interrupted), "Se oyó el grito tras silenciar durante la carga");
+    check(take && take.numberOfChannels === 2, "Falta la voz del espectro");
+    check(take.length === Math.round(take.sampleRate * JUMPSCARE_AUDIO_DURATION), "Duración incorrecta");
+    muted.enabled = true;
+    check(!(await muted.jumpscare(JUMPSCARE_DURATION)), "Grito fuera de tiempo");
+    const pendingPlay = muted.jumpscare();
+    muted.stopJumpscare();
+    check(!(await pendingPlay), "Inicio tras salir al menú");
+    check(await muted.jumpscare(), "No se pudo repetir el grito");
+    muted.stopJumpscare();
+    const stopped = await muted.ctx.startRendering();
+    check(stopped.getChannelData(0).every(x => x === 0), "Sonido tras cancelar");
+    await test(44100, 0);
+    await test(48000, .12);
+    report.textContent += "Pruebas completadas";
+  } catch (error) {
+    report.textContent += "Fallo · " + error.message;
+    throw error;
+  }
+</script>
+</html>

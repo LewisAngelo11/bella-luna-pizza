@@ -8,7 +8,7 @@ export function setupEmbers(r) {
   for (let i = 0; i < n; i++) {
     pos[i * 3] = (Math.random() - 0.5) * 0.5;
     pos[i * 3 + 1] = 0.5 + Math.random() * 0.8;
-    pos[i * 3 + 2] = -0.45 + Math.random() * 0.25;
+    pos[i * 3 + 2] = -0.72 + Math.random() * 0.15;
     r.emberData.push({
       i,
       speed: 0.3 + Math.random() * 0.6,

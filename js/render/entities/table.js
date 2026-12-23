@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { glow } from "../texUtils.js";
 import { addChair } from "./chair.js";
 
 /** Una mesa con mantel, cubiertos, vela y silla. */
@@ -28,14 +29,14 @@ export function buildTable(r, { id, x, z }) {
   glass.position.set(0.2, 0.94, -0.25);
   g.add(glass);
 
-  const candle = r.box(0.035, 0.12, 0.035, r.mats.wax, -0.15, 0.94, -0.2, g);
+  r.box(0.035, 0.12, 0.035, r.mats.wax, -0.15, 0.94, -0.2, g);
   const flame = new THREE.Mesh(
     new THREE.ConeGeometry(0.018, 0.05, 6),
     new THREE.MeshStandardMaterial({ color: 0xffaa44, emissive: 0xff6600, emissiveIntensity: 1.5 }),
   );
   flame.position.set(-0.15, 1.04, -0.2);
   g.add(flame);
-  candle.userData.flame = flame;
+  glow(g, 0xff9530, 0.5, -0.15, 1.04, -0.16, 0.53);
 
   r.root.add(g);
 

@@ -1,3 +1,6 @@
+import { JUMPSCARE_DURATION, poseJumpscare } from "../entities/jumpscare.js";
+import { noise } from "../weather.js";
+
 export function updateFrame(r, dt, state) {
     r.t += dt;
     r.flicker = state.flickerIntensity || 0;
@@ -38,7 +41,7 @@ export function updateFrame(r, dt, state) {
     let shakeY = 0;
     let shakeRoll = 0;
     if (r.jumpscare > 0) {
-      const shakeAmt = Math.min(1, r.jumpscare / 1.8) * 0.055;
+      const shakeAmt = Math.min(1, r.jumpscare / JUMPSCARE_DURATION) * 0.055;
       shakeX = Math.sin(r.t * 62) * shakeAmt + Math.sin(r.t * 91) * shakeAmt * 0.45;
       shakeY = Math.cos(r.t * 73) * shakeAmt * 0.85;
       shakeRoll = Math.sin(r.t * 55) * shakeAmt * 1.4;
@@ -47,9 +50,13 @@ export function updateFrame(r, dt, state) {
     r.camera.rotation.order = "YXZ";
     r.camera.rotation.y = r.baseYaw - r.yaw;
     // En landscape el viewOffset sube el mundo; un pitch leve compensa la sensación de mirar arriba
-    const landscapePitch =
-      r.isMobileLook?.() && r.isLandscape?.() ? -0.06 : 0;
-    r.camera.rotation.x = r.pitch + landscapePitch;
+    const mobilePitch = r.isMobileLook() ? (r.isLandscape() ? -0.06 : -0.15) : 0;
+    const withCustomer = r.customerGroup.visible && !r.lookingBehind && r.isMobileLook();
+    // En vertical, reservar sitio para la ficha sin ocultar la silueta.
+    const portraitPitch = Math.max(-0.19, Math.min(-0.095, -0.095 - (825 - r.h) * 0.0005));
+    const target = withCustomer ? (r.isLandscape() ? -0.045 : portraitPitch) : 0;
+    r.customerPitch += (target - r.customerPitch) * Math.min(1, dt * 9);
+    r.camera.rotation.x = r.pitch + mobilePitch + r.customerPitch;
     r.camera.rotation.z = shakeRoll;
 
     const freezerTarget = r.freezerOpen ? -1.9 : 0;
@@ -61,38 +68,32 @@ export function updateFrame(r, dt, state) {
     if (r.doorPivot) r.doorPivot.rotation.y = r.doorAngle;
 
     const flickerMul = 1 - r.flicker * (0.55 + 0.45 * Math.sin(r.t * 40));
-    r.lamp.intensity = 5.2 * flickerMul;
-    r.ambient.intensity = 0.75 * flickerMul;
-    if (r.hemi) r.hemi.intensity = 0.55 * flickerMul;
-    if (r.counterLight) r.counterLight.intensity = 3.6 * flickerMul;
-    if (r.backLight) r.backLight.intensity = 4.2 * flickerMul;
-    if (r.spotLamp) r.spotLamp.intensity = 1.4 * flickerMul;
-    if (r.customerLight && r.customerGroup.visible) {
-      r.customerLight.intensity = 3.2 * flickerMul;
-    }
+    r.lamp.intensity = 10 * flickerMul;
+    const late = state.hourDecimal >= 0 && state.hourDecimal < 5;
+    r.hemi.intensity = (late ? 0.62 : 0.86) * flickerMul;
+    r.counterLight.intensity = 4.2 * flickerMul;
+    r.backLight.intensity = 11 * flickerMul;
+    r.bulbMat.emissiveIntensity = 3 * flickerMul;
+    for (const halo of r.lampGlows) halo.material.opacity = 0.53 * flickerMul;
     const ovenOn = state.ovenOn !== false;
+    const pulse = noise(r.t * 3.2, 1);
+    r.ovenLight.intensity = ovenOn ? 4 + pulse * 1.25 : 0;
+    r.ovenGlow.visible = r.embers.visible = r.ovenMouth.visible = ovenOn;
     if (ovenOn) {
-      const ovenPulse = 3.2 + Math.sin(r.t * 7) * 0.5 + Math.random() * 0.2;
-      r.ovenLight.intensity = ovenPulse * flickerMul;
-      r.ovenMouth.material.emissiveIntensity = (2.0 + Math.sin(r.t * 8) * 0.5) * flickerMul;
-      r.ovenMouth.material.color.setHex(0xffb040);
-      if (r.ovenGlow) r.ovenGlow.material.opacity = 0.18 + Math.sin(r.t * 6) * 0.08;
-      if (r.embers) r.embers.visible = true;
-    } else {
-      r.ovenLight.intensity = 0.05;
-      r.ovenMouth.material.emissiveIntensity = 0.05;
-      r.ovenMouth.material.color.setHex(0x2a1810);
-      if (r.ovenGlow) r.ovenGlow.material.opacity = 0.02;
-      if (r.embers) r.embers.visible = false;
+      r.ovenMouth.material.uniforms.time.value = r.t;
+      r.ovenGlow.material.opacity = 0.53 + pulse * 0.13;
     }
-    const neonA = 0.7 + Math.sin(r.t * 17) * 0.15 + (Math.random() > 0.97 ? -0.5 : 0);
-    if (r.neonLight) r.neonLight.intensity = Math.max(0.15, neonA) * 1.5 * flickerMul;
+    const neon = (0.9 + 0.1 * noise(r.t * 9, 5)) * flickerMul;
+    r.neon.material.color.setScalar(neon);
+    r.neonGlow.material.opacity = 0.52 * neon;
+    r.rainMap.offset.set(r.t * 0.27, r.t * 1.12);
 
     // Niebla del congelador
-    if (r.freezerMist) {
-      const openAmt = Math.min(1, Math.abs(r.freezerDoorAngle) / 1.5);
+    const openAmt = Math.min(1, Math.abs(r.freezerDoorAngle) / 1.5);
+    r.freezerMist.visible = r.freezerGlow.visible = openAmt > 0.01;
+    if (r.freezerMist.visible) {
       r.freezerMist.material.opacity = openAmt * 0.45;
-      if (r.freezerLight) r.freezerLight.intensity = openAmt * 1.8;
+      r.freezerGlow.material.opacity = openAmt * 0.64;
       const mp = r.freezerMist.geometry.attributes.position;
       for (let i = 0; i < mp.count; i++) {
         let z = mp.getZ(i) + openAmt * 0.35 * dt;
@@ -144,18 +145,13 @@ export function updateFrame(r, dt, state) {
 
     if (r.customer?.traits?.redEyes) {
       const pulse = 1.2 + Math.sin(r.t * 6) * 0.6;
-      r.eyeL.material.emissiveIntensity = pulse;
-      r.eyeR.material.emissiveIntensity = pulse;
+      r.iris.emissiveIntensity = pulse;
     }
 
-    if (r.rainPoints) {
-      const pos = r.rainPoints.geometry.attributes.position;
-      for (const drop of r.rain) {
-        let y = pos.getY(drop.i) - drop.speed * dt;
-        if (y < 0.9) y = 2.5;
-        pos.setY(drop.i, y);
-      }
-      pos.needsUpdate = true;
+    for (const { head, style } of r.visitors) {
+      const breath = r.t * (1.85 + style.tilt) + style.height * 10;
+      head.rotation.z = style.tilt + 0.018 * Math.sin(breath * 0.7);
+      head.position.y = style.height + 0.006 * Math.sin(breath);
     }
 
     const dpos = r.dust.geometry.attributes.position;
@@ -163,11 +159,11 @@ export function updateFrame(r, dt, state) {
       let y = dpos.getY(i) + 0.05 * dt;
       if (y > 2.9) y = 0.1;
       dpos.setY(i, y);
-      dpos.setX(i, dpos.getX(i) + Math.sin(r.t + i) * 0.002);
+      dpos.setX(i, dpos.getX(i) + Math.sin(r.t + i) * 0.12 * dt);
     }
     dpos.needsUpdate = true;
 
-    if (r.embers) {
+    if (r.embers.visible && r.baseYaw > 0.5) {
       const ep = r.embers.geometry.attributes.position;
       for (const e of r.emberData) {
         let y = ep.getY(e.i) + e.speed * dt;
@@ -184,44 +180,7 @@ export function updateFrame(r, dt, state) {
 
     if (r.jumpscare > 0) {
       r.jumpscare -= dt;
-      r.jumpGroup.visible = true;
-      if (r.jumpVoid) r.jumpVoid.visible = true;
-      const life = Math.max(0, r.jumpscare);
-      // Ease-out: aparece cerca de inmediato y se abalanza
-      const t = Math.min(1, (1.8 - life) / 1.8);
-      const rush = 1 - (1 - t) * (1 - t);
-      const z = -(2.55 - rush * 0.95);
-      r.jumpGroup.position.set(
-        Math.sin(r.t * 80) * 0.06,
-        Math.sin(r.t * 45) * 0.04,
-        z,
-      );
-      r.jumpGroup.rotation.set(0, 0, Math.sin(r.t * 60) * 0.08);
-      r.jumpGroup.scale.setScalar(1.12 + rush * 0.28);
-      if (r.jumpJaw) r.jumpJaw.rotation.x = -0.55 - Math.sin(r.t * 45) * 0.3;
-      if (r.jumpEyeL) {
-        const pulse = 1.0 + Math.sin(r.t * 55) * 0.4;
-        r.jumpEyeL.scale.setScalar(pulse);
-        r.jumpEyeR.scale.setScalar(pulse);
-      }
-      if (r.jumpMist) {
-        r.jumpMist.material.opacity = 0.2 + Math.sin(r.t * 18) * 0.12;
-      }
-      if (r.jumpLight) {
-        r.jumpLight.intensity = 14 + Math.sin(r.t * 70) * 8;
-      }
-      // Apagar luces de la sala para vacío negro
-      if (r.lamp) r.lamp.intensity = 0;
-      if (r.ambient) r.ambient.intensity = 0;
-      if (r.hemi) r.hemi.intensity = 0;
-      if (r.counterLight) r.counterLight.intensity = 0;
-      if (r.backLight) r.backLight.intensity = 0;
-      if (r.backLight2) r.backLight2.intensity = 0;
-      if (r.customerLight) r.customerLight.intensity = 0;
-      if (r.fill) r.fill.intensity = 0;
-      if (r.ovenLight) r.ovenLight.intensity = 0;
-      if (r.windowLight) r.windowLight.intensity = 0;
-      if (r.spotLamp) r.spotLamp.intensity = 0;
+      poseJumpscare(r, JUMPSCARE_DURATION - r.jumpscare);
       if (r.jumpscare <= 0) {
         r.clearJumpscare?.();
       }
@@ -229,9 +188,6 @@ export function updateFrame(r, dt, state) {
       r.camera.rotation.z = 0;
     }
 
-    if (r.lookEnabled && r.hoverTarget) {
-      r.canvas.style.cursor = "pointer";
-    } else {
-      r.canvas.style.cursor = r.lookEnabled ? "crosshair" : "default";
-    }
+    const cursor = !r.lookEnabled ? "default" : r.hoverTarget ? "pointer" : "crosshair";
+    if (r.canvas.style.cursor !== cursor) r.canvas.style.cursor = cursor;
   }

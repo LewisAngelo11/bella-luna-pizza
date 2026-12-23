@@ -1,4 +1,8 @@
-/** Motor de audio procedural con Web Audio API */
+/** Motor de audio con Web Audio API */
+import { loadScream } from "./specterScream.js";
+import { JUMPSCARE_DURATION } from "./jumpscareTiming.js";
+
+let scream;
 
 export class AudioEngine {
   constructor() {
@@ -7,15 +11,16 @@ export class AudioEngine {
     this.ambientGain = null;
     this.sfxGain = null;
     this.scareGain = null;
+    this.scareSource = null;
     this.ambientNodes = [];
     this._nightTimer = null;
     this.enabled = false;
   }
 
-  async init() {
+  async init(context = null) {
     if (this.ctx) return;
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    this.ctx = new Ctx();
+    this.ctx = context ?? new Ctx();
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.4;
     this.master.connect(this.ctx.destination);
@@ -28,9 +33,9 @@ export class AudioEngine {
     this.sfxGain.gain.value = 0.7;
     this.sfxGain.connect(this.master);
 
-    // Bus del jumpscare: más alto y con compresión suave vía clamp del gain
+    // El grito ya incluye la voz y los ecos con el pico limitado.
     this.scareGain = this.ctx.createGain();
-    this.scareGain.gain.value = 1.35;
+    this.scareGain.gain.value = 2;
     this.scareGain.connect(this.master);
 
     this.enabled = true;
@@ -98,21 +103,6 @@ export class AudioEngine {
     g.connect(opts.dest || this.sfxGain || this.master);
     src.start(t);
     src.stop(t + dur + 0.02);
-  }
-
-  /** Distorsión suave → agresiva (WaveShaper). */
-  _distortion(amount = 40) {
-    const n = 256;
-    const curve = new Float32Array(n);
-    const k = amount;
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / n - 1;
-      curve[i] = ((Math.PI + k) * x) / (Math.PI + k * Math.abs(x));
-    }
-    const sh = this.ctx.createWaveShaper();
-    sh.curve = curve;
-    sh.oversample = "2x";
-    return sh;
   }
 
   click() {
@@ -397,166 +387,43 @@ export class AudioEngine {
     });
   }
 
-  /**
-   * Grito demoníaco: formantes + vibrato + distorsión brutal + eco.
-   */
-  jumpscare() {
-    if (!this.enabled) return;
-    const t = this._now();
-    const dest = this.scareGain || this.master;
-    if (this.scareGain) this.scareGain.gain.value = 1.7;
+  // Compartir la carga entre partida y visor. Si falla, reintentar al reproducir.
+  static prepareJumpscare() {
+    return scream ??= loadScream().catch(error => {
+      scream = null;
+      console.warn("No se pudo preparar el grito del espectro", error);
+      return null;
+    });
+  }
 
-    // Impacto de pecho
-    this.tone(28, 0.7, "sine", 0.7, 0, dest);
-    this.tone(42, 0.55, "sawtooth", 0.4, 0, dest);
+  async jumpscare(elapsed = 0) {
+    if (!this.enabled || elapsed >= JUMPSCARE_DURATION) return false;
+    this.stopJumpscare();
+    const source = this.scareSource = this.ctx.createBufferSource();
+    const start = this._now();
+    const buffer = await AudioEngine.prepareJumpscare();
+    if (this.scareSource !== source) return false;
+    const now = this._now();
+    const offset = elapsed + (now - start);
+    // La cola puede continuar sobre la derrota, pero no arrancar por sí sola.
+    if (!buffer || !this.enabled || this.ctx.state === "closed" || offset >= JUMPSCARE_DURATION) {
+      this.scareSource = null;
+      return false;
+    }
+    source.buffer = buffer;
+    source.connect(this.scareGain);
+    source.onended = () => {
+      if (this.scareSource === source) this.scareSource = null;
+    };
+    source.start(now, offset);
+    return true;
+  }
 
-    // --- Núcleo del grito (voz sintética inhumana) ---
-    const fund = this.ctx.createOscillator();
-    const harm = this.ctx.createOscillator();
-    const sub = this.ctx.createOscillator();
-    fund.type = "sawtooth";
-    harm.type = "sawtooth";
-    sub.type = "square";
-
-    // Barrido tipo aullido: grave → agudo → grave
-    fund.frequency.setValueAtTime(110, t);
-    fund.frequency.exponentialRampToValueAtTime(520, t + 0.18);
-    fund.frequency.exponentialRampToValueAtTime(380, t + 0.45);
-    fund.frequency.exponentialRampToValueAtTime(90, t + 1.6);
-
-    harm.frequency.setValueAtTime(220, t);
-    harm.frequency.exponentialRampToValueAtTime(980, t + 0.2);
-    harm.frequency.exponentialRampToValueAtTime(700, t + 0.5);
-    harm.frequency.exponentialRampToValueAtTime(160, t + 1.55);
-    harm.detune.value = 18;
-
-    sub.frequency.setValueAtTime(55, t);
-    sub.frequency.exponentialRampToValueAtTime(130, t + 0.25);
-    sub.frequency.exponentialRampToValueAtTime(45, t + 1.5);
-
-    // Vibrato demoníaco (LFO rápido e irregular)
-    const vib = this.ctx.createOscillator();
-    const vibG = this.ctx.createGain();
-    vib.frequency.value = 7.5;
-    vibG.gain.value = 55;
-    vib.connect(vibG);
-    vibG.connect(fund.frequency);
-    vibG.connect(harm.frequency);
-
-    // Formantes (bandas tipo vocal "AAA/EEE" distorsionada)
-    const f1 = this.ctx.createBiquadFilter();
-    const f2 = this.ctx.createBiquadFilter();
-    const f3 = this.ctx.createBiquadFilter();
-    f1.type = "bandpass"; f1.Q.value = 6;
-    f2.type = "bandpass"; f2.Q.value = 5;
-    f3.type = "bandpass"; f3.Q.value = 4;
-    f1.frequency.setValueAtTime(600, t);
-    f1.frequency.exponentialRampToValueAtTime(900, t + 0.3);
-    f1.frequency.exponentialRampToValueAtTime(450, t + 1.4);
-    f2.frequency.setValueAtTime(1400, t);
-    f2.frequency.exponentialRampToValueAtTime(2200, t + 0.25);
-    f2.frequency.exponentialRampToValueAtTime(1100, t + 1.4);
-    f3.frequency.setValueAtTime(2800, t);
-    f3.frequency.exponentialRampToValueAtTime(3500, t + 0.2);
-    f3.frequency.exponentialRampToValueAtTime(1800, t + 1.3);
-
-    const dist = this._distortion(120);
-    const screamG = this.ctx.createGain();
-    screamG.gain.setValueAtTime(0.001, t);
-    screamG.gain.exponentialRampToValueAtTime(0.85, t + 0.06);
-    screamG.gain.setValueAtTime(0.75, t + 0.5);
-    screamG.gain.exponentialRampToValueAtTime(0.001, t + 1.7);
-
-    // Eco cavernoso
-    const delay = this.ctx.createDelay(1.0);
-    delay.delayTime.value = 0.12;
-    const delayG = this.ctx.createGain();
-    delayG.gain.value = 0.45;
-    const delay2 = this.ctx.createDelay(1.0);
-    delay2.delayTime.value = 0.28;
-    const delay2G = this.ctx.createGain();
-    delay2G.gain.value = 0.28;
-
-    const merge = this.ctx.createGain();
-    merge.gain.value = 1;
-
-    fund.connect(merge);
-    harm.connect(merge);
-    sub.connect(merge);
-    merge.connect(f1);
-    merge.connect(f2);
-    merge.connect(f3);
-    f1.connect(dist);
-    f2.connect(dist);
-    f3.connect(dist);
-    dist.connect(screamG);
-    screamG.connect(dest);
-    screamG.connect(delay);
-    delay.connect(delayG);
-    delayG.connect(dest);
-    screamG.connect(delay2);
-    delay2.connect(delay2G);
-    delay2G.connect(dest);
-
-    fund.start(t); harm.start(t); sub.start(t); vib.start(t);
-    fund.stop(t + 1.75); harm.stop(t + 1.75); sub.stop(t + 1.75); vib.stop(t + 1.75);
-
-    // Ruido de garganta / raspado encima del grito
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = this._noiseBuffer(1.6, "pink");
-    const nF = this.ctx.createBiquadFilter();
-    nF.type = "bandpass";
-    nF.Q.value = 1.8;
-    nF.frequency.setValueAtTime(1800, t);
-    nF.frequency.exponentialRampToValueAtTime(900, t + 1.2);
-    const nDist = this._distortion(90);
-    const nG = this.ctx.createGain();
-    nG.gain.setValueAtTime(0.001, t);
-    nG.gain.exponentialRampToValueAtTime(0.55, t + 0.05);
-    nG.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
-    noise.connect(nF);
-    nF.connect(nDist);
-    nDist.connect(nG);
-    nG.connect(dest);
-    noise.start(t);
-    noise.stop(t + 1.65);
-
-    // Segundo aullido encima (más agudo, demonio)
-    setTimeout(() => {
-      if (!this.enabled) return;
-      const o = this.ctx.createOscillator();
-      const o2 = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      const d = this._distortion(100);
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.value = 1600;
-      bp.Q.value = 4;
-      o.type = "sawtooth";
-      o2.type = "square";
-      const now = this._now();
-      o.frequency.setValueAtTime(700, now);
-      o.frequency.exponentialRampToValueAtTime(1400, now + 0.15);
-      o.frequency.exponentialRampToValueAtTime(200, now + 0.9);
-      o2.frequency.setValueAtTime(710, now);
-      o2.frequency.exponentialRampToValueAtTime(1500, now + 0.12);
-      o2.frequency.exponentialRampToValueAtTime(180, now + 0.85);
-      g.gain.setValueAtTime(0.001, now);
-      g.gain.exponentialRampToValueAtTime(0.6, now + 0.04);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
-      o.connect(d); o2.connect(d);
-      d.connect(bp); bp.connect(g); g.connect(dest);
-      o.start(now); o2.start(now);
-      o.stop(now + 1); o2.stop(now + 1);
-    }, 220);
-
-    // Chillido final rasgado
-    setTimeout(() => {
-      if (!this.enabled) return;
-      this.tone(1800, 0.55, "sawtooth", 0.35, 120, dest);
-      this.tone(2400, 0.4, "square", 0.2, -80, dest);
-      this.noiseBurst(0.4, 0.35, { freq: 1200, filter: "bandpass", Q: 2, dest });
-    }, 500);
+  stopJumpscare() {
+    const source = this.scareSource;
+    this.scareSource = null;
+    // Una fuente que aún está esperando la carga no ha llamado a start().
+    if (source?.buffer) source.stop();
   }
 
   winChime() {

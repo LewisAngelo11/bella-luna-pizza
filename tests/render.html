@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Pruebas de gráficos · Bella Luna</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<style>
+  body { background: #121214; color: #eee; font: 15px/1.6 monospace; }
+  canvas { width: min(100%, 720px); }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>Pruebas de gráficos</h1>
+<pre id="report"></pre>
+<canvas></canvas>
+<script type="module">
+  import * as THREE from "three";
+  import { Renderer } from "../js/render/Renderer.js";
+  import { JUMPSCARE_DURATION, restJumpscare } from "../js/render/entities/jumpscare.js";
+  import { MenuScene } from "../js/menu/MenuScene.js";
+  import { CUSTOMERS, ANOMALIES } from "../js/rules.js";
+  import { PREVIEW_EVENTS, listPreviewCustomerIds, resolvePreviewCustomer } from "../js/devPreview.js";
+
+  const report = document.querySelector("#report");
+  function check(value, name) {
+    if (!value) throw new Error(name);
+  }
+  const write = line => { report.textContent += line + "\n"; };
+
+  try {
+    const room = new Renderer(document.querySelector("canvas"));
+    const renderer = room.renderer;
+    const menu = new MenuScene(renderer);
+    const quality = room.quality;
+    const state = { hourDecimal: 23, doorLocked: true, freezerOpen: false, ovenOn: true };
+    function frame() {
+      room.update(1 / 60, state);
+      room.draw(state);
+      return renderer.info.render.calls;
+    }
+
+    const normal = resolvePreviewCustomer("nurse");
+    const ids = listPreviewCustomerIds();
+    check(new Set(ids).size === CUSTOMERS.length, "Vistas previas únicas");
+    const visits = [];
+    for (const { id, label, desc } of CUSTOMERS) {
+      for (const eventId of ["normal", ...ANOMALIES.map(a => a.id)]) {
+        if (eventId === "fake_manager" && id !== "apron") continue;
+        const c = resolvePreviewCustomer(id, eventId);
+        check(ids.includes(id) && PREVIEW_EVENTS[eventId] && c.eventId === eventId, "Visita " + eventId);
+        check(c.label === label && c.desc === desc, "Ficha " + id);
+        visits.push(c);
+      }
+    }
+    check(visits.length === 61, "Combinaciones disponibles");
+    check(resolvePreviewCustomer("couple", "fake_manager").id === "apron", "Diálogo del gerente");
+    const heads = new Set();
+    for (const mode of ["eco", "auto", "high"]) {
+      quality.setMode(mode);
+      for (const c of [...visits, normal, null]) {
+        room.setCustomer(c);
+        frame();
+        const name = c ? c.id + " / " + c.eventId : "sin cliente";
+        check(room.customerGroup.visible === !!c, name);
+        const count = !c ? 0 : c.id === "couple" ? 2 : 1;
+        check(room.customerGroup.children.length === count, "Personas " + name);
+        check(room.customerShadow.visible === (!!c && c.eventId !== "no_shadow"), "Sombra " + name);
+        if (c) {
+          check(room.customerShadow.children.filter(s => s.visible).length === count, "Siluetas " + name);
+          for (const person of room.visitors) heads.add(person.head);
+          check(room.customerModels.get(c.id) === room.visitors[0], "Modelo " + name);
+          const smile = c.eventId === "too_many_teeth";
+          check(room.teethGroup.visible === smile, "Dientes " + name);
+          check(room.customerMouth.visible === !smile, "Boca normal " + name);
+          const main = room.visitors[0];
+          if (main.smileHair) check(main.smileHair.visible === smile, "Bigote " + name);
+          if (smile) check(room.teethGroup.parent === main.head, "Posición de la sonrisa " + name);
+          check(!!room.iris.emissive.getHex() === (c.eventId === "red_eyes"), "Iris " + name);
+        }
+      }
+      check(heads.size === CUSTOMERS.length + 1, "Modelos distintos y reutilizados");
+      write(mode + " · " + visits.length + " combinaciones de clientes y eventos correctas");
+    }
+
+    quality.setMode("auto");
+    for (let i = 0; i < 90; i++) quality.sample(1 / 30);
+    check(quality.scale < 1, "Reducción de resolución");
+    for (let i = 0; i < 900; i++) quality.sample(1 / 60);
+    check(quality.scale === 1, "Recuperación de resolución");
+    write("Resolución automática correcta");
+
+    menu.setActive(true);
+    menu.update(1 / 60);
+    menu.draw();
+    const exterior = renderer.info.render.calls;
+    menu.setActive(false);
+    const front = frame();
+    function pick(id) {
+      const mesh = room.interactables.find(obj => obj.userData.interactId === id);
+      const center = mesh.getWorldPosition(new THREE.Vector3()).project(room.camera);
+      room.pick((center.x + 1) * room.w / 2, (1 - center.y) * room.h / 2);
+      check(room.hoverTarget === id, "Selección de " + id);
+    }
+    for (const id of ["freezer", "table6", "coffee"]) pick(id);
+    room.setCustomer(normal);
+    const customer = frame();
+    room.setCustomer(null);
+    state.freezerOpen = true;
+    frame();
+    check(room.freezerMist.visible && room.freezerDoorAngle < 0, "Congelador abierto");
+    room.setLookingBehind(true);
+    room.baseYaw = Math.PI;
+    const kitchen = frame();
+    pick("door");
+    pick("oven");
+    state.ovenOn = state.doorLocked = false;
+    frame();
+    check(!room.ovenMouth.visible && !room.embers.visible && !room.ovenLight.intensity, "Horno apagado");
+    check(!room.doorBolt.visible && room.doorAngle > 0, "Puerta abierta");
+    room.triggerJumpscare();
+    frame();
+    check(room.jumpGroup.visible && room.jumpVoid.visible && !room.root.visible, "Susto");
+    const initialJaw = room.specter.opening.value;
+    const initialZ = room.jumpGroup.position.z;
+    room.update(0.4, state);
+    check(room.jumpGroup.position.z > initialZ, "Avance del susto");
+    check(room.specter.opening.value > initialJaw, "Apertura de la mandíbula");
+    check(room.specter.drift.value > 0, "Movimiento del velo");
+    room.draw(state);
+    const scare = renderer.info.render.calls;
+    room.update(JUMPSCARE_DURATION, state);
+    frame();
+    check(!room.jumpGroup.visible && !room.jumpVoid.visible && room.root.visible, "Volver a la sala");
+    room.triggerJumpscare();
+    check(room.specter.opening.value === initialJaw && room.specter.drift.value === 0, "Repetir el susto");
+    restJumpscare(room);
+    check(!room.jumpVoid.visible && room.specter.drift.value === 0, "Vista estática");
+    room.clearJumpscare();
+    check(renderer.getContext().getError() === 0, "Error de WebGL");
+    write("Interacciones, cocina y susto correctos");
+    write("Llamadas por cuadro a " + innerWidth + " × " + innerHeight +
+      " · menú " + exterior + ", comedor " + front + ", cliente " + customer + ", cocina " + kitchen +
+      ", espectro " + scare);
+    write("Pruebas completadas");
+  } catch (error) {
+    write("Fallo · " + error.message);
+    throw error;
+  }
+</script>
+</html>

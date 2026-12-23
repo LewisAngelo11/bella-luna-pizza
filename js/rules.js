@@ -55,50 +55,120 @@ export const RULES = [
   },
 ];
 
-/** Plantillas de clientes normales */
-export const NORMAL_CUSTOMERS = [
+/** La ficha describe a la persona. Las pistas se asignan en cada visita. */
+export const CUSTOMERS = [
   {
-    desc: "Una mujer con abrigo mojado. Parece cansada del turno de hospital.",
-    order: "Pide una margarita mediana y un vaso de agua.",
-    traits: { shadow: true, redEyes: false, tooManyTeeth: false, claimsManager: false, wantsPineapple: false },
-    correct: "serve_pizza",
+    id: "nurse",
+    label: "La enfermera",
+    desc: "Lleva el pelo recogido. Del abrigo aún le cuelga la credencial del hospital.",
   },
   {
-    desc: "Un repartidor de otra cadena. Se limpia las botas en el felpudo.",
-    order: "«Solo una porción de pepperoni, hermano. Rápido.»",
-    traits: { shadow: true, redEyes: false, tooManyTeeth: false, claimsManager: false, wantsPineapple: false },
-    correct: "serve_pizza",
+    id: "courier",
+    label: "El repartidor",
+    desc: "Barba corta, gorra roja ladeada. La franja de su chaqueta brilla bajo la luz.",
   },
   {
-    desc: "Un chico con auriculares. No te mira a los ojos, pero su sombra sí está ahí.",
-    order: "Pide una cuatro quesos sin orégano.",
-    traits: { shadow: true, redEyes: false, tooManyTeeth: false, claimsManager: false, wantsPineapple: false },
-    correct: "serve_pizza",
+    id: "headphones",
+    label: "El chico de los auriculares",
+    desc: "Unos rizos le caen sobre la frente. Habla sin levantar la vista del mostrador.",
   },
   {
-    desc: "Una pareja anciana. Ella cuenta monedas. Él mira el horno con nostalgia.",
-    order: "Dos calzones y «lo que quede de pan».",
-    traits: { shadow: true, redEyes: false, tooManyTeeth: false, claimsManager: false, wantsPineapple: false },
-    correct: "serve_pizza",
+    id: "couple",
+    label: "La pareja mayor",
+    desc: "Ella lleva gafas redondas. Él, de bigote blanco, se inclina para escucharla.",
+  },
+  {
+    id: "suit",
+    label: "El hombre de traje",
+    desc: "Alto, de cara larga y sienes grises. La corbata está perfectamente centrada.",
+  },
+  {
+    id: "braids",
+    label: "La chica de la gorra",
+    desc: "Dos trenzas pelirrojas asoman bajo la gorra verde. Tiene pecas en la nariz.",
+  },
+  {
+    id: "hood",
+    label: "El encapuchado",
+    desc: "Lleva la capucha hasta las cejas y una bufanda oscura alrededor del cuello.",
+  },
+  {
+    id: "apron",
+    label: "El hombre del delantal",
+    desc: "Tiene un bigote espeso y manchas de salsa en el delantal.",
+  },
+  {
+    id: "pearls",
+    label: "La señora de las perlas",
+    desc: "Los pendientes hacen juego con el collar. Lleva el pelo ondulado.",
+  },
+  {
+    id: "tourist",
+    label: "El turista",
+    desc: "Lleva gafas y un sombrero de pescador. Aprieta un mapa doblado contra el pecho.",
   },
 ];
 
-/** Anomalías — cada una viola / pone a prueba una regla */
+// El mismo menú se usa con y sin pistas visuales para no delatarlas.
+const pizzaOrders = [
+  "«Una margarita mediana y un vaso de agua, por favor.»",
+  "«Solo una porción de pepperoni. Tengo un poco de prisa.»",
+  "«Una cuatro quesos… sin orégano, porfa.»",
+  "«Dos calzones y lo que les quede de pan.»",
+  "«Una napolitana para llevar, por favor.»",
+  "«¿Me preparas una grande de champiñones?»",
+  "«Dos porciones de queso, bien calientes.»",
+  "«Una familiar de pepperoni y aceitunas, por favor.»",
+  "«Una marinara con un poquito más de albahaca.»",
+  "«¿Me das una de jamón? Voy de paso.»",
+  "«Una diavola. Que pique de verdad.»",
+  "«¿Puede ser mitad margarita y mitad pepperoni?»",
+  "«Una de cebolla y aceitunas negras, con la masa fina.»",
+  "«Una grande de salchicha italiana. Sin pimientos.»",
+  "«¿Te queda de espinaca con ricota? Una pequeña.»",
+  "«Una de tomate y mozzarella, con el borde bien tostado.»",
+  "«Dos porciones de funghi en cajas separadas.»",
+  "«Una de jamón y champiñones. ¿Le pones extra de queso?»",
+];
+
+const pineappleOrders = [
+  "«Hawaiana grande, por favor. Con mucha piña.»",
+  "«¿Me haces una de jamón con piña para llevar?»",
+  "«Dos porciones de queso con piña, por favor.»",
+  "«Una mediana de tocino y piña. Bien dorada.»",
+  "«Una familiar, mitad pepperoni y mitad piña.»",
+  "«Quiero una pizza de piña y jalapeños. ¿Se puede?»",
+];
+
+// Cada turno y la vista previa tienen su propio historial. El diálogo del
+// gerente no es un pedido de comida y nunca participa en el sorteo.
+export function createOrderPicker(random = Math.random) {
+  const lastByCustomer = new Map();
+  const recent = [];
+  return (person, event) => {
+    if (event?.order) return event.order;
+    const menu = event?.traits.wantsPineapple ? pineappleOrders : pizzaOrders;
+    const last = lastByCustomer.get(person.id);
+    const choices = menu.filter(line => line !== last && !recent.includes(line));
+    const order = choices[Math.floor(random() * choices.length)];
+    lastByCustomer.set(person.id, order);
+    recent.push(order);
+    if (recent.length > 3) recent.shift();
+    return order;
+  };
+}
+
 export const ANOMALIES = [
   {
     id: "no_shadow",
-    desc: "Un hombre alto con traje impecable. La luz del neón no le dibuja sombra en el suelo.",
-    order: "«Una napolitana. Y no hagas preguntas.»",
-    traits: { shadow: false, redEyes: false, tooManyTeeth: false, claimsManager: false, wantsPineapple: false },
+    traits: { shadow: false },
     correct: "refuse",
-    wrongDeath: "El hombre sin sombra abre la boca demasiado. Dentro no hay lengua: solo el horno.",
+    wrongDeath: "La boca se abre demasiado. Dentro no hay lengua, solo el horno.",
     ruleBroken: "shadow",
   },
   {
     id: "pineapple_after",
-    desc: "Una chica con gorra de béisbol. Sonrisa amable. Reloj de pared: pasada la medianoche.",
-    order: "«Hawaiana grande, por favor. Con mucha piña.»",
-    traits: { shadow: true, redEyes: false, tooManyTeeth: false, claimsManager: false, wantsPineapple: true },
+    traits: { wantsPineapple: true },
     correct: "refuse",
     wrongDeath: "La piña no era fruta. Algo en la caja se mueve. Tus manos ya no responden.",
     ruleBroken: "pineapple",
@@ -106,42 +176,95 @@ export const ANOMALIES = [
   },
   {
     id: "red_eyes",
-    desc: "Un cliente con capucha. Cuando alza la vista, sus iris brillan rojo como brasas.",
-    order: "Señala el menú de pizzas. No habla.",
-    traits: { shadow: true, redEyes: true, tooManyTeeth: false, claimsManager: false, wantsPineapple: false },
+    traits: { redEyes: true },
     correct: "serve_garlic",
     wrongDeath: "Los ojos rojos se abren más. El olor a queso quemado no viene del horno.",
     ruleBroken: "redeyes",
   },
   {
     id: "fake_manager",
-    desc: "Alguien con delantal manchado. Te mira demasiado fijo.",
+    onlyCustomer: "apron",
     order: "«El gerente me mandó. Dame las llaves del almacén.»",
-    traits: { shadow: true, redEyes: false, tooManyTeeth: false, claimsManager: true, wantsPineapple: false },
+    traits: { claimsManager: true },
     correct: "refuse",
-    wrongDeath: "No hay gerente. Nunca lo hubo. Él sí lo sabía.",
+    wrongDeath: "No hay gerente. Nunca lo hubo. La puerta del almacén se abre a tus espaldas.",
     ruleBroken: "manager",
   },
   {
     id: "too_many_teeth",
-    desc: "Una señora educada. Cuando sonríe, cuentas… y dejas de querer contar.",
-    order: "«Una marinara, cariño. Y sonríe un poco, estás pálido.»",
-    traits: { shadow: true, redEyes: false, tooManyTeeth: true, claimsManager: false, wantsPineapple: false },
+    traits: { tooManyTeeth: true },
     correct: "serve_lookaway",
-    wrongDeath: "Miraste la boca. Ahora ella mira la tuya desde dentro.",
+    wrongDeath: "Miraste la boca. Ahora la sonrisa te mira desde dentro.",
     ruleBroken: "smile",
   },
   {
     id: "wrong_pineapple_early",
-    desc: "Un turista con mapa arrugado. Todavía no es medianoche.",
-    order: "«Pizza con piña, ¿sí? Como en las películas.»",
-    traits: { shadow: true, redEyes: false, tooManyTeeth: false, claimsManager: false, wantsPineapple: true },
+    traits: { wantsPineapple: true },
     correct: "serve_pizza",
     wrongDeath: "Antes de medianoche la piña era segura. Tú la rechazaste. Algo más hambriento aceptó el hueco.",
     ruleBroken: null,
     requiresBeforeMidnight: true,
   },
 ];
+
+function allowedAtHour(event, hour) {
+  if (event.requiresAfterMidnight) return hour >= 0 && hour < 6;
+  if (event.requiresBeforeMidnight) return hour >= 22;
+  return true;
+}
+
+// La hora de servir es la que cuenta, incluso si el pedido llegó a las 23:59.
+export function ruleAtService(visit, hour) {
+  if (!visit.traits.wantsPineapple) return visit;
+  return ANOMALIES.find(a => a.traits.wantsPineapple && allowedAtHour(a, hour));
+}
+
+export function customerVisit(person, event = null, pickOrder = createOrderPicker()) {
+  if (event?.onlyCustomer && person.id !== event.onlyCustomer) return null;
+  return {
+    ...person,
+    eventId: event?.id ?? "normal",
+    anomaly: !!event,
+    order: pickOrder(person, event),
+    correct: event?.correct ?? "serve_pizza",
+    wrongDeath: event?.wrongDeath,
+    ruleBroken: event?.ruleBroken,
+    traits: {
+      shadow: true, redEyes: false, tooManyTeeth: false, claimsManager: false, wantsPineapple: false,
+      ...event?.traits,
+    },
+  };
+}
+
+// Al repetir una anomalía libre cambia su portador, aunque entre medias
+// hayan pasado varios clientes normales. Los diálogos exclusivos son fijos.
+export function createCustomerPicker(random = Math.random) {
+  const lastFaceForEvent = new Map();
+  const pickOrder = createOrderPicker(random);
+  let lastFace, lastEvent;
+  const pick = list => list[Math.floor(random() * list.length)];
+
+  return (hour, fear) => {
+    const pastMidnight = hour >= 0 && hour < 6;
+    const chance = 0.3 + (pastMidnight || hour >= 23 ? 0.28 : 0) + fear * 0.002;
+    let event = null;
+    if (hour !== 22 && (hour === 3 || random() < chance)) {
+      const eligible = ANOMALIES.filter(a =>
+        (!a.onlyCustomer || a.onlyCustomer !== lastFace) &&
+        allowedAtHour(a, hour)
+      );
+      event = pick(eligible.length > 1 ? eligible.filter(a => a.id !== lastEvent) : eligible);
+    }
+    const previous = lastFaceForEvent.get(event?.id);
+    const person = event?.onlyCustomer
+      ? CUSTOMERS.find(c => c.id === event.onlyCustomer)
+      : pick(CUSTOMERS.filter(c => c.id !== lastFace && c.id !== previous));
+    if (event && !event.onlyCustomer) lastFaceForEvent.set(event.id, person.id);
+    lastFace = person.id;
+    lastEvent = event?.id;
+    return customerVisit(person, event, pickOrder);
+  };
+}
 
 export const ACTIONS = {
   serve_pizza: { label: "Servir pizza", icon: "🍕" },

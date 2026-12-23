@@ -12,9 +12,10 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="assets/favicon-32.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="modulepreload" href="vendor/three.module.js" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=IBM+Plex+Mono:wght@400;600&family=Special+Elite&display=swap" rel="stylesheet" />
+  <link media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=IBM+Plex+Mono:wght@400;600&family=Special+Elite&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
   <script type="importmap">
   {
@@ -26,7 +27,6 @@
 </head>
 <body>
   <div id="app">
-    <canvas id="menu-canvas" aria-hidden="true"></canvas>
     <canvas id="game"></canvas>
     <div id="grain"></div>
     <div id="vignette"></div>
@@ -47,6 +47,18 @@
         </div>
         <p class="hint hint-desktop">Ratón: mirar · Click: interactuar · Click derecho: girar atrás · H: horno · F: congelador · C: café · Sobrevive hasta las 6:00.</p>
         <p class="hint hint-touch">Flechas: mirar · Toca para interactuar · «Mirar atrás» para la cocina · Sobrevive hasta las 6:00.</p>
+        <div class="menu-settings">
+          <label class="quality">Gráficos
+            <select id="quality">
+              <option value="auto">Automáticos</option>
+              <option value="eco">Ahorro</option>
+              <option value="high">Alta resolución</option>
+            </select>
+          </label>
+          <label class="scare-option">Jumpscare al perder
+            <input type="checkbox" role="switch" name="jumpscare" autocomplete="off" checked />
+          </label>
+        </div>
         <p class="menu-version" id="menu-version"></p>
       </div>
     </section>
@@ -171,7 +183,8 @@
 
       <div class="hud-dock">
         <div id="customer-panel" class="customer-panel hidden">
-          <div class="customer-info">
+          <div class="customer-info" aria-live="polite" aria-atomic="true">
+            <h3 id="customer-label"></h3>
             <p id="customer-desc"></p>
             <p id="customer-order" class="order"></p>
           </div>

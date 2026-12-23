@@ -1,35 +1,24 @@
-/**
- * Preview de entidades solo en desarrollo (localhost).
- * En producción (p. ej. workers.dev) se ignora por completo.
- *
- * Ejemplos:
- *   http://localhost:8080/?preview=teeth
- *   http://localhost:8080/?preview=customer&id=too_many_teeth
- *   http://localhost:8080/?preview=customer&id=no_shadow
- *   http://localhost:8080/?preview=customer&id=red_eyes
- *   http://localhost:8080/?preview=customer&id=normal
- *
- * En preview: [ / ] ciclan plantillas. Esc = menú. El reloj y eventos no corren.
- */
-import { NORMAL_CUSTOMERS, ANOMALIES } from "./rules.js";
+/** Vista local. Ejemplos: ?preview=no_shadow, ?preview=teeth&face=hood. */
+import { CUSTOMERS, ANOMALIES, createOrderPicker, customerVisit } from "./rules.js";
 
-const ALIASES = {
-  teeth: "too_many_teeth",
-  smile: "too_many_teeth",
-  too_many_teeth: "too_many_teeth",
-  shadow: "no_shadow",
-  no_shadow: "no_shadow",
-  redeyes: "red_eyes",
-  red_eyes: "red_eyes",
-  manager: "fake_manager",
-  fake_manager: "fake_manager",
-  pineapple: "pineapple_after",
-  pineapple_after: "pineapple_after",
-  early_pineapple: "wrong_pineapple_early",
-  wrong_pineapple_early: "wrong_pineapple_early",
-  normal: "normal",
-  customer: "normal",
+const previewOrder = createOrderPicker();
+
+export const PREVIEW_EVENTS = {
+  normal: "Sin anomalía",
+  no_shadow: "Sin sombra",
+  red_eyes: "Ojos rojos",
+  too_many_teeth: "Demasiados dientes",
+  fake_manager: "Falso gerente",
+  wrong_pineapple_early: "Piña antes de las 00:00",
+  pineapple_after: "Piña después de las 00:00",
 };
+
+const aliases = new Map([
+  ["teeth", "too_many_teeth"], ["smile", "too_many_teeth"],
+  ["shadow", "no_shadow"], ["redeyes", "red_eyes"],
+  ["manager", "fake_manager"], ["pineapple", "pineapple_after"],
+  ["early_pineapple", "wrong_pineapple_early"],
+]);
 
 export function isDevHost(hostname = location.hostname) {
   return (
@@ -40,46 +29,35 @@ export function isDevHost(hostname = location.hostname) {
   );
 }
 
-export function listPreviewCustomerIds() {
-  return ["normal", ...ANOMALIES.map((a) => a.id)];
+export function listPreviewCustomerIds(eventId) {
+  const only = ANOMALIES.find(a => a.id === eventId)?.onlyCustomer;
+  return only ? [only] : CUSTOMERS.map(c => c.id);
 }
 
-export function resolvePreviewCustomer(id) {
-  const key = ALIASES[id] || id;
-  if (!key || key === "normal") {
-    const pick = NORMAL_CUSTOMERS[0];
-    return { ...pick, anomaly: false, previewId: "normal" };
-  }
-  const pick = ANOMALIES.find((a) => a.id === key);
-  if (!pick) return null;
-  return { ...pick, anomaly: true, previewId: pick.id };
+export function resolvePreviewCustomer(id, eventId = "normal") {
+  const event = ANOMALIES.find(a => a.id === eventId);
+  const person = CUSTOMERS.find(c => c.id === (event?.onlyCustomer ?? id));
+  if (!person || (!event && eventId !== "normal")) return null;
+  return customerVisit(person, event, previewOrder);
 }
 
-/**
- * @returns {{ kind: "customer", id: string } | null}
- */
 export function parseDevPreview(search = location.search) {
   if (!isDevHost()) return null;
-
   const q = new URLSearchParams(search);
-  const raw = (q.get("preview") || "").trim().toLowerCase();
-  if (!raw) return null;
+  const read = key => (q.get(key) || "").trim().toLowerCase();
+  let key = read("preview");
+  if (!key) return null;
+  if (key === "jumpscare" || key === "jumscare") return { kind: "jumpscare" };
 
-  let id = (q.get("id") || q.get("anomaly") || "").trim().toLowerCase();
-
-  // ?preview=teeth  ó  ?preview=customer&id=teeth
-  if (raw !== "customer" && raw !== "entity" && raw !== "1") {
-    id = raw;
-  }
-  if (!id) id = "normal";
-
-  const resolved = ALIASES[id] || id;
-  if (resolved !== "normal" && !ANOMALIES.some((a) => a.id === resolved)) {
-    console.warn(
-      `[devPreview] id desconocido: "${id}". Usa: ${listPreviewCustomerIds().join(", ")}`,
-    );
-    return null;
-  }
-
-  return { kind: "customer", id: resolved };
+  // Conservar enlaces antiguos como ?preview=customer&id=red_eyes.
+  if (["customer", "entity", "1"].includes(key)) key = read("id") || "normal";
+  const isFace = CUSTOMERS.some(c => c.id === key);
+  const rule = read("anomaly") || (isFace ? "normal" : key);
+  const eventId = aliases.get(rule) || rule;
+  const faces = listPreviewCustomerIds(eventId);
+  let id = read("face") || (isFace ? key : "");
+  if (faces.length === 1) id = faces[0];
+  if (!id) id = eventId === "normal" ? faces[0] : faces[Math.floor(Math.random() * faces.length)];
+  if (!faces.includes(id) || !Object.hasOwn(PREVIEW_EVENTS, eventId)) return null;
+  return { kind: "customer", id, eventId };
 }
