@@ -1,8 +1,14 @@
-import { fitDocuments } from "./documentFit.js";
 import { Game } from "./game.js";
 import { parseDevPreview } from "./devPreview.js";
 
 window.addEventListener("DOMContentLoaded", async () => {
+  // También cubre los botones que se crean al recibir cada pedido.
+  document.addEventListener("contextmenu", event => {
+    if (event.target.closest("button, .btn, .scare-option") &&
+        (event.pointerType === "touch" || window.matchMedia("(pointer: coarse)").matches)) {
+      event.preventDefault();
+    }
+  });
   const preview = parseDevPreview();
   if (preview?.kind === "ending" || preview?.kind === "postcredits") {
     const { showEnding } = await import("./ending.js");
@@ -25,7 +31,6 @@ window.addEventListener("DOMContentLoaded", async () => {
     showJumpscarePreview();
     return;
   }
-  fitDocuments();
   new Game(preview);
 });
 

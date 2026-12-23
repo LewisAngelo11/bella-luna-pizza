@@ -1,5 +1,5 @@
 /* Bella Luna Pizza — service worker (cache shell + assets del origen) */
-const CACHE = "bella-luna-v179";
+const CACHE = "bella-luna-v182";
 
 const PRECACHE = [
   "./",
@@ -7,7 +7,6 @@ const PRECACHE = [
   "./manifest.webmanifest",
   "./css/style.css",
   "./js/main.js",
-  "./js/documentFit.js",
   "./js/pageTurn.js",
   "./js/game.js",
   "./js/ending.js",

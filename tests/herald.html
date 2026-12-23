@@ -1,53 +1,54 @@
 <!doctype html><meta charset="utf-8"><title>Prueba del periódico</title>
 <pre id="result"></pre>
 <script type="module">
+import { newspaper } from "../js/endingText.js";
 const frame = document.createElement("iframe");
 document.body.append(frame);
 const report = document.querySelector("#result");
-for (const [width,height] of [[1280,720],[1440,900],[1024,768],[820,1180],[390,844],[844,390],[782,366],[320,568],[568,320],[360,640],[667,375],[768,600],[1920,1080],[480,320]]) {
-  frame.width = width;
-  frame.height = height;
-  frame.srcdoc = `<link rel="stylesheet" href="../css/style.css">
-    <section class="ending"><dialog class="herald-reader"></dialog></section>
-    <script type="module">
-    import {heraldMarkup, bindHerald} from "../js/herald.js";
-    const reader = document.querySelector("dialog");
-    reader.innerHTML = heraldMarkup();
-    reader.querySelector("img").src = "../assets/icon-192.png";
-    const fit = bindHerald(reader, new AbortController().signal);
-    reader.showModal();
-    fit();
-    <\/script>`;
-  await new Promise(resolve => frame.onload = resolve);
-  const doc = frame.contentDocument;
-  const dialog = doc.querySelector("dialog");
-  const paper = dialog.querySelector("article");
-  const next = dialog.querySelector("nav button:last-child");
-  const seen = new Set();
-  const toolsTop = dialog.querySelector("footer").getBoundingClientRect().top;
-  let pages = 0;
-  do {
-    const bounds = paper.getBoundingClientRect();
-    const photo = paper.querySelector("img").getBoundingClientRect();
-    if (width > height && height <= 520 && photo.width && Math.abs(photo.left + photo.right - bounds.left - bounds.right) > 2) {
-      report.textContent += "FALLO foto " + width+"×"+height+"\n";
+try {
+  for (const [width, height] of [[1280,720], [820,1180], [390,844], [844,390], [320,568], [568,320]]) {
+    frame.width = width;
+    frame.height = height;
+    await new Promise(resolve => {
+      frame.onload = resolve;
+      frame.srcdoc = `<link rel="stylesheet" href="../css/style.css">
+        <section class="ending"><dialog class="herald-reader"></dialog></section>
+        <script type="module">
+          import { heraldMarkup } from "../js/herald.js";
+          const reader = document.querySelector("dialog");
+          reader.innerHTML = heraldMarkup();
+          reader.querySelector("img").src = "../assets/icon-192.png";
+          reader.showModal();
+        <\/script>`;
+    });
+    const doc = frame.contentDocument;
+    const reader = doc.querySelector("dialog");
+    const scroller = reader.querySelector(".herald-scroll");
+    const button = reader.querySelector(".herald-close");
+    const before = button.getBoundingClientRect();
+    const check = (value, label) => {
+      if (!value) throw Error(`${width}×${height} · ${label}`);
+    };
+    check(before.top >= 0 && before.bottom <= height && before.right <= width, "Botón fuera de pantalla");
+    check(reader.querySelectorAll(".herald-columns p").length === newspaper.paragraphs.length, "Faltan párrafos");
+    check(!reader.querySelector("nav") && !reader.querySelector("article [hidden]"), "Contenido paginado");
+    check(scroller.scrollWidth <= scroller.clientWidth, "Desbordamiento horizontal");
+    scroller.scrollTop = scroller.scrollHeight;
+    const quote = reader.querySelector("blockquote").getBoundingClientRect();
+    check(quote.bottom <= scroller.getBoundingClientRect().bottom + 1, "Cita final fuera de alcance");
+    check(button.getBoundingClientRect().top === before.top, "El botón se desplaza con el texto");
+    if (width > height && height <= 560) {
+      const photo = reader.querySelector("figure").getBoundingClientRect();
+      const sheet = scroller.getBoundingClientRect();
+      check(Math.abs(photo.left + photo.right - sheet.left - sheet.right) <= 2, "Fotografía descentrada");
     }
-    const close = dialog.querySelector(".herald-close").getBoundingClientRect();
-    if (bounds.top < 0 || bounds.bottom > toolsTop || close.bottom > height || close.right > width ||
-      dialog.querySelector("footer").getBoundingClientRect().top !== toolsTop ||
-      paper.scrollWidth > paper.clientWidth || dialog.scrollHeight > dialog.clientHeight) {
-      report.textContent += "FALLO " + width+"×"+height+" pág "+(pages+1)+" "+bounds.top+" "+close.bottom+"\n";
-    }
-    for (const el of paper.querySelectorAll("p,h2,blockquote,figure")) {
-      if (el.getClientRects().length) seen.add(el);
-    }
-    pages++;
-    if (next.disabled || next.parentNode.hidden) break;
-    next.click();
-  } while (pages<12);
-  if (seen.size !== paper.querySelectorAll("p,h2,blockquote,figure").length) report.textContent += "FALLO contenido\n";
-  report.textContent += width+"×"+height+" · "+pages+" pág · "+frame.contentWindow.getComputedStyle(paper).fontSize+"\n";
+    report.textContent += `${width}×${height} · lectura completa y cierre visible\n`;
+  }
+  report.textContent += "Pruebas completadas";
+} catch (error) {
+  report.textContent += "Fallo · " + error.message;
+  throw error;
+} finally {
+  frame.remove();
 }
-frame.remove();
-report.textContent += "Fin";
 </script>

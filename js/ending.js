@@ -1,6 +1,6 @@
 import { AudioEngine } from "./audio.js";
 import * as THREE from "three";
-import { heraldMarkup, bindHerald } from "./herald.js";
+import { heraldMarkup } from "./herald.js";
 import { endingLetters } from "./endingText.js";
 import { MenuScene } from "./menu/MenuScene.js";
 import { softDisc, texCanvas } from "./render/texUtils.js";
@@ -19,14 +19,18 @@ export function showEnding({ night = 6, preview = false, audio, onExit }) {
   }
   overlay.innerHTML = `
     <article class="letter ending-letter">
-      <div class="letter-stamp">Bella Luna</div>
-      <h2 class="letter-dear" tabindex="-1">Carta de Luna</h2>
-      <div class="letter-body">
-        ${endingLetters[night].map(text => `<p>${text}</p>`).join("")}
+      <div class="document-scroll" tabindex="0">
+        <div class="letter-stamp">Bella Luna</div>
+        <h2 class="letter-dear" tabindex="-1">Carta de Luna</h2>
+        <div class="letter-body">
+          ${endingLetters[night].map(text => `<p>${text}</p>`).join("")}
+        </div>
+        <p class="letter-sign">— Señorita Luna<br /><span>Dueña · Bella Luna Pizza</span></p>
+        ${night === 6 ? '<p class="letter-date ending-pay">Pago total de los seis turnos · $2,000 USD</p>' : ""}
       </div>
-      <p class="letter-sign">— Señorita Luna<br /><span>Dueña · Bella Luna Pizza</span></p>
-      ${night === 6 ? '<p class="letter-date ending-pay">Pago total de los seis turnos · $2,000 USD</p>' : ""}
-      <button class="btn primary">${night === 5 ? "Volver al menú" : "Ver créditos"}</button>
+      <div class="document-actions">
+        <button class="btn primary">${night === 5 ? "Volver al menú" : "Ver créditos"}</button>
+      </div>
     </article>`;
   overlay.querySelector("h2").focus();
   overlay.querySelector("button").onclick = night === 5 ? () => {
@@ -155,14 +159,13 @@ function playEpilogue(overlay, onExit, audio) {
     effects.resume();
     effects.paperFlip();
   }
-  const fitHerald = bindHerald(reader, signal, rustle);
   function openPaper() {
     if (stage !== "ready") return;
     stage = "reading";
     inspect.hidden = true;
     rustle();
     reader.showModal();
-    fitHerald();
+    reader.querySelector(".herald-scroll").scrollTop = 0;
     reader.querySelector("h2").focus({preventScroll:true});
   }
   function closePaper() {

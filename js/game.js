@@ -271,31 +271,9 @@ export class Game {
   }
 
   populateRules() {
-    matchMedia("(max-width: 720px), (max-height: 560px), (pointer: coarse)")
-      .addEventListener("change", () => this.renderRulesPage());
-    this.rulesPage = 0;
-    const mini = document.getElementById("rules-mini");
-    mini.innerHTML = RULES.map((r) => `<li>${r.text}</li>`).join("");
-    this.renderRulesPage();
-  }
-
-  renderRulesPage() {
-    const perPage = matchMedia("(max-width: 720px), (max-height: 560px), (pointer: coarse)").matches ? RULES.length : 8;
-    const page = Math.max(0, Math.min(this.rulesPage ?? 0, Math.ceil(RULES.length / perPage) - 1));
-    this.rulesPage = page;
-    const start = page * perPage;
-    const slice = RULES.slice(start, start + perPage);
-    const list = document.getElementById("rules-list");
-    list.start = start + 1;
-    list.innerHTML = slice.map((r) => `<li>${r.text}</li>`).join("");
-
-    const totalPages = Math.ceil(RULES.length / perPage);
-    const label = document.getElementById("rules-page-label");
-    const prev = document.getElementById("btn-rules-prev");
-    const next = document.getElementById("btn-rules-next");
-    if (label) label.textContent = `Página ${page + 1} de ${totalPages}`;
-    if (prev) prev.disabled = page <= 0;
-    if (next) next.disabled = page >= totalPages - 1;
+    const items = RULES.map(rule => `<li>${rule.text}</li>`).join("");
+    document.getElementById("rules-mini").innerHTML = items;
+    document.getElementById("rules-list").innerHTML = items;
   }
 
   get jumpscareEnabled() {
@@ -347,20 +325,9 @@ export class Game {
         this.showScreen("menu");
         return;
       }
-      this.rulesPage = 0;
-      this.renderRulesPage();
       this.updateRulesButtons();
       this.turnDocument("rules");
     };
-    for (const [id, direction] of [["btn-rules-prev", -1], ["btn-rules-next", 1]]) {
-      const button = document.getElementById(id);
-      button.onclick = () => {
-        if (button.disabled) return;
-        turnPage(document.querySelector(".rules-paper"), direction);
-        this.rulesPage += direction;
-        this.renderRulesPage();
-      };
-    }
     document.getElementById("btn-close-rules").onclick = () => {
       if (this.paused) {
         document.getElementById("screen-rules").classList.remove("active");
@@ -496,12 +463,11 @@ export class Game {
   openRulesFromPause() {
     if (!this.paused) return;
     this.audio?.click?.();
-    this.rulesPage = 0;
-    this.renderRulesPage();
     this.updateRulesButtons();
     document.getElementById("screen-pause").classList.remove("active");
     document.getElementById("screen-hud").classList.remove("active");
     document.getElementById("screen-rules").classList.add("active");
+    document.querySelector("#screen-rules .document-scroll").scrollTop = 0;
     this.ensureAmbience().then(() => this.audio?.paperFlip?.());
   }
 
@@ -731,6 +697,8 @@ export class Game {
     const onMenu = name === "menu";
     this.menuScene?.setActive(onMenu);
     if (name === "letter") this.updateLunaNote();
+    const documentBody = document.querySelector(`#screen-${name} .document-scroll`);
+    if (documentBody) documentBody.scrollTop = 0;
     if (onMenu) this.updateMenuNight();
     this.audio.setMenuWeather(onMenu);
     if (onMenu || name === "end") {
