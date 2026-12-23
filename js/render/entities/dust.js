@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { softDisc } from "../texUtils.js";
 
 /** Polvo ambientado en comedor y cocina. */
 export function setupDust(r) {
@@ -13,7 +14,7 @@ export function setupDust(r) {
   geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   r.dust = new THREE.Points(
     geo,
-    new THREE.PointsMaterial({ color: 0xffe0b0, size: 0.02, transparent: true, opacity: 0.28 }),
+    new THREE.PointsMaterial({ map: softDisc(), color: 0xffe0b0, size: 0.041, transparent: true, opacity: 0.31, depthWrite: false }),
   );
   r.root.add(r.dust);
 }

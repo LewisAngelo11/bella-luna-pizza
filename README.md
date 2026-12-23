@@ -99,9 +99,13 @@ También vale cualquier servidor estático (`npx serve`, Live Server de VS Code/
 
 En **Gráficos**, el modo **Automáticos** adapta la resolución a la fluidez del juego. **Ahorro** reduce los píxeles que se dibujan por fotograma y **Alta resolución** prioriza la nitidez. El navegador guarda la elección para la próxima partida.
 
+Los rostros tienen relieve y comparten la textura de grano del espectro con el local. El juego prepara los reflejos del suelo y las sombras de los muebles al cargar la sala. **Ahorro** omite la bruma bajo las lámparas. En **Automáticos**, la bruma se apaga si la escala de resolución baja al 80 % o menos y vuelve cuando se recupera la fluidez.
+
 En los tres modos, la sombra del cliente sobre el mostrador depende de la visita. Para comprobar la diferencia en local, compara al repartidor [con sombra](http://localhost:8080/?preview=courier) y [sin sombra](http://localhost:8080/?preview=no_shadow&face=courier).
 
 La [prueba de gráficos](http://localhost:8080/tests/render.html) comprueba los cambios de cliente, las interacciones y la resolución adaptativa. También muestra las llamadas de dibujo por escena.
+
+La [prueba de rendimiento](http://localhost:8080/tests/performance.html) mide el comedor, la cocina, la pareja y la enfermera a 1280 × 720. Tras un calentamiento, muestra la mediana del tiempo por cuadro en siete lotes de ocho cuadros. Sirve para comparar versiones en el mismo equipo. Los FPS de la partida también dependen de la pantalla, el navegador y la resolución elegida.
 
 ### Jugar sin jumpscare
 
@@ -113,17 +117,33 @@ El jumpscare está activado por defecto. El navegador recuerda tu elección para
 
 Abre [la vista previa local](http://localhost:8080/?preview=normal) y selecciona una anomalía en la tarjeta. **Anterior** y **Siguiente** o las flechas **←** y **→** cambian al cliente y conservan la anomalía. Hay once personajes porque [la pareja mayor](http://localhost:8080/?preview=couple) entra junta. Al seleccionar [Falso gerente](http://localhost:8080/?preview=manager) aparece siempre el hombre del delantal. Elige otra opción para volver a recorrer los personajes. Pulsa **Esc** para volver al menú.
 
-Pulsa **Otro pedido** para cambiar la comanda sin cambiar de cliente ni de anomalía. Si eliges piña, verás un pedido con piña a las [23:30](http://localhost:8080/?preview=early_pineapple) o a las [00:30](http://localhost:8080/?preview=pineapple). El diálogo del gerente es fijo. El reloj y las decisiones están desactivados en esta vista. Para probar la selección aleatoria y las reglas horarias sin abrir el navegador, ejecuta `node tests/customers.mjs`.
+Al llegar, cada cliente elige al azar entre **«Hey there!»**, **«Hi!»**, **«Hello!»**, **«Good evening!»** y **«How are you?»**. Se excluyen la última frase que sonó en el local y las dos últimas de ese personaje. Cada personaje tiene su propio audio en inglés, generado previamente con Kokoro y guardado en `assets/audio/greetings/`. Los labios siguen la intensidad de cada grabación. La voz es la misma en todas las visitas de ese personaje, con independencia de la anomalía o del navegador. La boca se mueve solo durante el saludo y vuelve al reposo mientras el pedido sigue en la tarjeta. En la pareja, la mujer saluda y hace el pedido.
+
+El visor empieza en silencio. Pulsa **Oír saludo** para escuchar otro saludo del mismo personaje u **Otro pedido** para cambiar la comanda. Después también escucharás el saludo al cambiar de cliente. La voz se interrumpe al pausar, salir del turno u ocultar la pestaña.
+
+Si eliges piña, verás un pedido con piña a las [23:30](http://localhost:8080/?preview=early_pineapple) o a las [00:30](http://localhost:8080/?preview=pineapple). El diálogo del gerente es fijo. El reloj y las decisiones están desactivados en esta vista. Para probar la selección aleatoria y las reglas horarias sin abrir el navegador, ejecuta `node tests/customers.mjs`.
+
+Pulsa **Rechazar** para probar la salida de cualquier cliente sin penalizaciones. Al terminar, vuelve al mostrador.
+
+En [Ojos rojos](http://localhost:8080/?preview=red_eyes), pulsa **Dar pan de ajo**. Tras salir por la puerta, el cliente vuelve al mostrador para repetir la prueba.
+
+### Vista previa de pizzas
+
+Pulsa **Ver pizzas** en la vista de clientes o abre el [mostrador local](http://localhost:8080/?preview=pizza). Usa el selector o las flechas ← y → para cambiar de receta. **Esc** vuelve al menú.
 
 ### Vista previa del jumpscare
 
-Abre el [visor local del jumpscare](http://localhost:8080/?preview=jumpscare). El espectro aparece quieto y el sonido empieza desactivado. **Reproducir animación** muestra una sola pasada de 1,8 segundos. **Activar sonido** habilita el grito para la próxima reproducción. Puedes silenciarlo de inmediato con **Desactivar sonido**.
+Abre el [visor local del jumpscare](http://localhost:8080/?preview=jumpscare). El espectro aparece quieto y el sonido empieza desactivado. **Reproducir animación** muestra una sola pasada de 3 segundos. **Activar sonido** habilita el grito para la próxima reproducción. Puedes silenciarlo de inmediato con **Desactivar sonido**.
 
-La vista previa usa el mismo modelo, la misma animación y el mismo grito que la partida. La reverberación estéreo continúa 1,5 segundos después de la animación y se desvanece sobre la pantalla de derrota. El audio dura 3,3 segundos en total. Volver al menú o reintentar interrumpe el eco.
+La vista previa usa el mismo modelo, la misma animación y el mismo grito que la partida. El segundo grito completo dura 3,8 segundos y se aleja sobre la pantalla de derrota. La reverberación estéreo se desvanece durante 1,5 segundos más, para un total de 5,3 segundos. Volver al menú o reintentar interrumpe el eco.
 
 **Detener** o **Esc** devuelve el modelo al reposo. En reposo, **Esc** vuelve al menú. Al ocultar la pestaña se detiene la reproducción y se desactiva el sonido.
 
 La [prueba de audio](http://localhost:8080/tests/audio.html) comprueba la sincronización, los niveles y el final del eco a 44,1 y 48 kHz sin reproducir sonido por los altavoces.
+
+### Vista previa del epílogo
+
+En un servidor local, abre la [carta final de la noche 5](http://localhost:8080/?preview=ending&night=5), el [exterior del epílogo](http://localhost:8080/?preview=postcredits) o la [secuencia desde la carta final](http://localhost:8080/?preview=postcredits&full=1). La vista previa no modifica el progreso guardado.
 
 ### Flujo de partida
 
@@ -215,7 +235,7 @@ Mientras atiendes, el local “vive”:
 
 ### Curva horaria
 
-El reloj del juego avanza de **22:00 a 06:00**. La noche no es uniforme:
+El reloj del juego avanza de **22:00 a 06:00**. El viernes la hora crítica va de las 02:00 a las 05:00. El jueves sigue este horario.
 
 | Hora | Ambiente |
 |---|---|
@@ -312,7 +332,7 @@ Si aún no hay archivo `LICENSE` en la raíz, añade uno al publicar (por ejempl
 - **Juego / código:** Bella Luna Pizza  
 - **Render:** [Three.js](https://threejs.org/)  
 - **Fuentes:** Cinzel, IBM Plex Mono, Special Elite (Google Fonts)  
-- El grito del espectro usa [Horror shrieks woman](https://freesound.org/people/AderuMoro/sounds/320740/) de [AderuMoro](https://www.youtube.com/user/AderuMoro), publicado bajo [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). La [toma local](assets/audio/scream.wav) combina el ataque y el final de un grito de la grabación original, con un ajuste de tono y ecualización. El juego añade distorsión y eco al preparar la mezcla.
+- El grito del espectro usa [Horror shrieks woman](https://freesound.org/people/AderuMoro/sounds/320740/) de [AderuMoro](https://www.youtube.com/user/AderuMoro), publicado bajo [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). La [toma local](assets/audio/scream.wav) conserva íntegro el segundo grito de la grabación original, con un ajuste de tono y ecualización. El juego añade distorsión y eco al preparar la mezcla.
 
 ---
 

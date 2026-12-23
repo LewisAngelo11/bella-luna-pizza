@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { CUSTOMERS, ANOMALIES, createCustomerPicker, createOrderPicker, customerVisit, ruleAtService } from "../js/rules.js";
+import { readCampaign, witchingHour, CUSTOMERS, ANOMALIES, createCustomerPicker, createOrderPicker, customerVisit, ruleAtService } from "../js/rules.js";
 import { listPreviewCustomerIds, parseDevPreview, resolvePreviewCustomer } from "../js/devPreview.js";
 
 const responses = {
@@ -132,3 +132,23 @@ globalThis.location.hostname = "example.com";
 assert.equal(parseDevPreview("?preview=jumpscare"), null);
 assert.equal(parseDevPreview("?preview=teeth"), null);
 console.log(`500 turnos simulados · ${combinations.size} combinaciones · ${pizzas.size} pedidos comunes y ${pineapples.size} con piña`);
+
+assert.deepEqual(readCampaign("complete"), { night: 6, complete: false });
+assert.deepEqual(readCampaign("complete-6"), { night: 6, complete: true });
+assert.deepEqual(readCampaign("5"), { night: 5, complete: false });
+assert.deepEqual(readCampaign("6"), { night: 6, complete: false });
+assert.equal(readCampaign("7").night, 1);
+const saturday = createCustomerPicker();
+for (let hour=0; hour<24; hour++) {
+  assert.equal(witchingHour(4,hour), hour === 3);
+  assert.equal(witchingHour(5,hour), hour >= 2 && hour < 5);
+  assert.equal(witchingHour(6,hour), hour === 23 || hour < 6);
+  if (hour >= 6 && hour < 22) continue;
+  for (let i=0; i<100; i++) {
+    const visit = saturday(hour,0,6);
+    assert.ok(visit.anomaly);
+    assert.equal(ruleAtService(visit,hour).correct, visit.correct);
+    checkOrder(visit);
+  }
+}
+console.log("Sábado · progreso, horas críticas y 800 visitas anómalas correctas");

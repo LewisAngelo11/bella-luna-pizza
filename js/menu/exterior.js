@@ -28,17 +28,17 @@ function pine(ctx, x, y, height, color) {
   ctx.fill();
 }
 
-export function skyTexture() {
+export function skyTexture(dawn = false) {
   return texCanvas((ctx, w, h) => {
     const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, "#081120");
-    sky.addColorStop(0.41, "#42718a");
-    sky.addColorStop(0.56, "#789096");
+    sky.addColorStop(0, dawn ? "#263c57" : "#081120");
+    sky.addColorStop(0.41, dawn ? "#6b859b" : "#42718a");
+    sky.addColorStop(0.56, dawn ? "#ccad9a" : "#789096");
     sky.addColorStop(1, "#090d13");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
     grain(ctx, w, h, 18);
-    for (let i = 0; i < 370; i++) {
+    for (let i = 0; i < (dawn ? 0 : 370); i++) {
       disc(ctx, Math.random() * w, Math.random() * h * 0.42, Math.random() * 0.82, "#d5e9ff80");
     }
     for (let j = 0; j < 3; j++) {
@@ -173,10 +173,11 @@ export function asphaltTexture() {
         const reflection = wet * (1 / (1 + 2 * dx * dx) +
           1 / (1 + (Math.abs(dx) - 3.18) ** 2));
         const red = wet / (1 + (dx * 0.37) ** 2);
+        const lamp = wet / (1 + 3*(dx - 8.46 + z*5)**2);
         const v = 20 + 12 * n + 16 * Math.random() - 10 * z;
-        data[i] = v + reflection * 179 + red * 92;
-        data[i + 1] = v + reflection * 88 + red * 6 + 5;
-        data[i + 2] = v + reflection * 23 + 16;
+        data[i] = v + lamp * 176 + reflection * 179 + red * 92;
+        data[i + 1] = v + lamp * 121 + reflection * 88 + red * 6 + 5;
+        data[i + 2] = v + lamp * 52 + reflection * 23 + 16;
         data[i + 3] = 255;
       }
     }

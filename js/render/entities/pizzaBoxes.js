@@ -1,11 +1,16 @@
-export function buildPizzaBoxes(r) {
-  r.box(2.0, 0.08, 0.55, r.mats.wood, 4.4, 2.2, 8);
-  for (const x of [3.45, 5.35]) r.box(0.06, 0.7, 0.5, r.mats.woodDark, x, 1.9, 8);
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j <= i + 1; j++) {
-      const y = 2.28 + j * 0.082;
-      r.box(0.5, 0.08, 0.5, r.mat(0xd4b896), 3.84 + i * 0.56, y, 8);
-      r.box(0.33, 0.021, 0.015, r.mat(0xaa3030), 3.84 + i * 0.56, y, 7.75);
+// Repisa sujeta a los dos montantes de la mesa de preparación.
+export function buildPizzaBoxes(r, table) {
+  const { wood, metalDark } = r.mats;
+  r.box(2.68,.075,.56,wood,0,1.99,.25,table);
+  for (const x of [-1.26,1.26]) {
+    r.box(.06,1.08,.06,metalDark,x,1.48,.46,table);
+    r.box(.06,.06,.5,metalDark,x,1.92,.25,table);
+  }
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < [3,5,2,4][i]; j++) {
+      const y = 2.0675 + j*.082, x = -.9 + i*.6 + .014*Math.sin(j*7+i);
+      r.box(.5,.08,.5,r.mat(0xd4b896),x,y,.25,table);
+      r.box(.33,.021,.015,r.mat(0xaa3030),x,y,0,table);
     }
   }
 }

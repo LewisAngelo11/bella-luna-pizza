@@ -14,7 +14,14 @@ export function buildTable(r, { id, x, z }) {
   const top = r.box(1.3, 0.07, 1.3, r.mats.wood, 0, 0.8, 0, g);
   r.box(1.15, 0.02, 1.15, r.mats.cloth, 0, 0.85, 0, g);
 
-  addChair(r, g);
+  const seats = [];
+  for (let i = 0; i < 4; i++) {
+    const seat = new THREE.Group();
+    seat.rotation.y = i * Math.PI / 2;
+    g.add(seat);
+    addChair(r, seat, 0, .93);
+    seats.push(seat);
+  }
 
   r.box(0.22, 0.02, 0.22, r.mats.ceramic, 0, 0.88, 0, g);
   r.box(0.04, 0.01, 0.14, r.mats.metal, 0.28, 0.87, 0.05, g);
@@ -40,7 +47,7 @@ export function buildTable(r, { id, x, z }) {
 
   r.root.add(g);
 
-  const entry = { group: g, top, ghost: null, flame };
+  const entry = { group: g, seats, top, ghost: null, flame };
   r.tables[id] = entry;
 
   if (id === 6) {

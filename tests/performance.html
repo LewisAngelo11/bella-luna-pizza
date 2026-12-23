@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Rendimiento · Bella Luna</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<style>
+  body { background:#111; color:#eee; font:15px/1.4 monospace }
+  canvas { display:block; width:min(100%,1280px); margin-top:12px }
+  pre { white-space:pre-wrap }
+</style>
+<h1>Rendimiento a 1280 × 720</h1>
+<pre id="report"></pre>
+<nav></nav>
+<canvas></canvas>
+<script type="module">
+  import { Renderer } from "../js/render/Renderer.js";
+  import { resolvePreviewCustomer } from "../js/devPreview.js";
+
+  const room = new Renderer(document.querySelector("canvas"));
+  const gpu = room.renderer;
+  const gl = gpu.getContext();
+  const pixel = new Uint8Array(4);
+  const report = document.querySelector("#report");
+  const state = { hourDecimal: 23, doorLocked: true, freezerOpen: false, ovenOn: true };
+  room.quality.setMode("auto");
+  gpu.setDrawingBufferSize(1280, 720, 1);
+  room.isMobileLook = () => false;
+  room.camera.clearViewOffset();
+  room.camera.fov = 68;
+  room.camera.aspect = 1280 / 720;
+  room.camera.updateProjectionMatrix();
+
+  // Esperar a la GPU una vez por lote. No confundir el tiempo de envío de
+  // comandos con el tiempo de dibujarlos, ni con los FPS de la pantalla.
+  function batch() {
+    const frames = 8;
+    const start = performance.now();
+    for (let i = 0; i < frames; i++) {
+      room.update(1 / 60, state);
+      room.draw(state);
+    }
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return (performance.now() - start) / frames;
+  }
+  for (const [name, customer, behind] of [
+    ["Comedor", null, false], ["Cocina", null, true],
+    ["Pareja", "couple", false], ["Enfermera", "nurse", false],
+  ]) {
+    function show() {
+      room.setLookingBehind(behind);
+      room.baseYaw = room.targetBaseYaw;
+      room.setCustomer(customer && resolvePreviewCustomer(customer));
+      room.update(1/60, state);
+      room.draw(state);
+    }
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.onclick = show;
+    document.querySelector("nav").append(button);
+    show();
+    batch();
+    const times = Array.from({length: 7}, batch).sort((a,b) => a-b);
+    const { calls, triangles } = gpu.info.render;
+    report.textContent += name + " · " + calls + " llamadas · " + triangles +
+      " triángulos · mediana de " + times[3].toFixed(2) + " ms/cuadro\n";
+    if (gl.getError()) throw new Error("Error de WebGL");
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+</script>
+</html>

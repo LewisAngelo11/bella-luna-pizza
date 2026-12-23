@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { softDisc } from "../texUtils.js";
 
 /** Brasas del horno (hijas de ovenGroup). */
 export function setupEmbers(r) {
@@ -20,7 +21,8 @@ export function setupEmbers(r) {
   r.embers = new THREE.Points(
     geo,
     new THREE.PointsMaterial({
-      color: 0xff6622, size: 0.035, transparent: true, opacity: 0.75, depthWrite: false,
+      map: softDisc(), color: 0xff8831, size: 0.075, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending,
     }),
   );
   (r.ovenGroup || r.root).add(r.embers);

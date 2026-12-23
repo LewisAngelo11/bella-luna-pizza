@@ -14,5 +14,5 @@ export function setupLights(r) {
   r.counterLight = point(0xffdda4, 4.2, 5.5, -0.32, 2.49, -0.88);
   r.windowLight = point(0x71cfff, 14, 10, -2.9, 2.3, -10.9);
   r.backLight = point(0x9ce3ef, 11, 10, 0.92, 2.42, 4.25);
-  r.ovenLight = point(0xff5218, 4, 6, -2.3, 0.92, 2.65);
+  r.ovenLight = point(0xff5218, 4, 6, r.ovenGroup.position.x, 0.92, r.ovenGroup.position.z - 1.45);
 }

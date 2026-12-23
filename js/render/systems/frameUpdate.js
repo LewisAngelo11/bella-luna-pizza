@@ -1,8 +1,12 @@
+import { updateWalkers } from "../entities/walk.js";
+import { updateCoffee, updateRegister } from "../entities/counter.js";
 import { JUMPSCARE_DURATION, poseJumpscare } from "../entities/jumpscare.js";
 import { noise } from "../weather.js";
+import { updateExpressions } from "../entities/expressions.js";
 
 export function updateFrame(r, dt, state) {
     r.t += dt;
+    updateRegister(r);
     r.flicker = state.flickerIntensity || 0;
     r.doorLocked = state.doorLocked;
     r.freezerKnock = state.freezerKnock;
@@ -37,16 +41,7 @@ export function updateFrame(r, dt, state) {
 
     const breath = Math.sin(r.t * 1.2) * 0.01;
     const camZ = r.lookingBehind ? 0.55 : 0.15;
-    let shakeX = 0;
-    let shakeY = 0;
-    let shakeRoll = 0;
-    if (r.jumpscare > 0) {
-      const shakeAmt = Math.min(1, r.jumpscare / JUMPSCARE_DURATION) * 0.055;
-      shakeX = Math.sin(r.t * 62) * shakeAmt + Math.sin(r.t * 91) * shakeAmt * 0.45;
-      shakeY = Math.cos(r.t * 73) * shakeAmt * 0.85;
-      shakeRoll = Math.sin(r.t * 55) * shakeAmt * 1.4;
-    }
-    r.camera.position.set(shakeX, 1.62 + breath + shakeY, camZ);
+    r.camera.position.set(0, 1.62 + breath, camZ);
     r.camera.rotation.order = "YXZ";
     r.camera.rotation.y = r.baseYaw - r.yaw;
     // En landscape el viewOffset sube el mundo; un pitch leve compensa la sensación de mirar arriba
@@ -57,27 +52,39 @@ export function updateFrame(r, dt, state) {
     const target = withCustomer ? (r.isLandscape() ? -0.045 : portraitPitch) : 0;
     r.customerPitch += (target - r.customerPitch) * Math.min(1, dt * 9);
     r.camera.rotation.x = r.pitch + mobilePitch + r.customerPitch;
-    r.camera.rotation.z = shakeRoll;
 
-    const freezerTarget = r.freezerOpen ? -1.9 : 0;
+    if (state.coffeeRemaining != null) updateCoffee(r, state.coffeeRemaining, state.coffeeDuration);
+
+    const freezerTarget = r.freezerOpen ? 1.72 : 0;
     r.freezerDoorAngle += (freezerTarget - r.freezerDoorAngle) * Math.min(1, dt * 4);
     if (r.freezerDoorPivot) r.freezerDoorPivot.rotation.y = r.freezerDoorAngle;
 
     const doorTarget = r.doorLocked ? 0 : 1.7;
     r.doorAngle += (doorTarget - r.doorAngle) * Math.min(1, dt * 3.5);
     if (r.doorPivot) r.doorPivot.rotation.y = r.doorAngle;
+    r.backForest.visible = r.doorAngle > .002;
 
     const flickerMul = 1 - r.flicker * (0.55 + 0.45 * Math.sin(r.t * 40));
     r.lamp.intensity = 10 * flickerMul;
     const late = state.hourDecimal >= 0 && state.hourDecimal < 5;
-    r.hemi.intensity = (late ? 0.62 : 0.86) * flickerMul;
+    const flash = r.flash || 0;
+    r.stormLight.value = flash;
+    r.lightning.visible = flash > .01;
+    r.lightning.material.opacity = Math.min(1, flash * 2);
+    r.skyMaterial.color.setRGB(1 + 6*flash, 1 + 4*flash, 1 + 3*flash);
+    r.windowLight.intensity = 14 + 105 * flash;
+    r.hemi.intensity = (late ? 0.62 : 0.86) * flickerMul + .68 * flash;
     r.counterLight.intensity = 4.2 * flickerMul;
+    r.roomLight.value = (late ? 0.81 : 1) * flickerMul;
     r.backLight.intensity = 11 * flickerMul;
     r.bulbMat.emissiveIntensity = 3 * flickerMul;
-    for (const halo of r.lampGlows) halo.material.opacity = 0.53 * flickerMul;
+    r.shafts.drift.value = r.t;
+    r.shafts.mist.value = r.quality.mode !== "eco" && r.quality.scale > 0.8;
     const ovenOn = state.ovenOn !== false;
     const pulse = noise(r.t * 3.2, 1);
     r.ovenLight.intensity = ovenOn ? 4 + pulse * 1.25 : 0;
+    r.fireLight.value = r.ovenLight.intensity / 4;
+    r.ovenPizza.material.emissiveIntensity = ovenOn ? .68 + pulse*.12 : 0;
     r.ovenGlow.visible = r.embers.visible = r.ovenMouth.visible = ovenOn;
     if (ovenOn) {
       r.ovenMouth.material.uniforms.time.value = r.t;
@@ -108,11 +115,7 @@ export function updateFrame(r, dt, state) {
       mp.needsUpdate = true;
     }
 
-    if (r.freezerKnock && r.freezerGroup) {
-      r.freezerGroup.position.x = -4.3 + Math.sin(r.t * 40) * 0.035;
-    } else if (r.freezerGroup) {
-      r.freezerGroup.position.x = -4.3;
-    }
+    r.freezerGroup.position.x = r.freezerRestX + (r.freezerKnock ? Math.sin(r.t * 40) * .035 : 0);
 
     if (r.doorKnob) {
       r.doorKnob.material.color.setHex(r.doorLocked ? 0x33ff77 : 0xc83c28);
@@ -132,6 +135,8 @@ export function updateFrame(r, dt, state) {
       // Solo al mirar fijamente se vuelve un poco más visible (sigue siendo sutil)
       const lookBoost = Math.min(1, r.table6Stare / 3);
       const g = r.tables[6].ghost;
+      g.visible = state.paranormal !== false;
+      if (r.tables[6].ghostBody) r.tables[6].ghostBody.visible = g.visible;
       const pulse = Math.sin(r.t * 1.6) * 0.012;
       g.material.opacity = 0.035 + lookBoost * 0.14 + pulse;
       g.material.emissiveIntensity = 0.06 + lookBoost * 0.28;
@@ -148,8 +153,11 @@ export function updateFrame(r, dt, state) {
       r.iris.emissiveIntensity = pulse;
     }
 
-    for (const { head, style } of r.visitors) {
+    if (!state.freezeGuests) updateWalkers(r.tables, dt);
+    updateExpressions(r, dt);
+    for (const { head, style, expression } of r.visitors) {
       const breath = r.t * (1.85 + style.tilt) + style.height * 10;
+      head.rotation.x = .023*expression.y;
       head.rotation.z = style.tilt + 0.018 * Math.sin(breath * 0.7);
       head.position.y = style.height + 0.006 * Math.sin(breath);
     }
@@ -184,8 +192,6 @@ export function updateFrame(r, dt, state) {
       if (r.jumpscare <= 0) {
         r.clearJumpscare?.();
       }
-    } else if (r.camera.rotation.z) {
-      r.camera.rotation.z = 0;
     }
 
     const cursor = !r.lookEnabled ? "default" : r.hoverTarget ? "pointer" : "crosshair";

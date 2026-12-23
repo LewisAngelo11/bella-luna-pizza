@@ -10,13 +10,17 @@
 </style>
 <h1>Pruebas de gráficos</h1>
 <pre id="report"></pre>
+<span id="pizza-status"></span>
 <canvas></canvas>
 <script type="module">
+  import { advanceArrival, advanceQueue, advanceDeparture } from "../js/render/entities/walk.js";
+  import { Game } from "../js/game.js";
+  import { COFFEE_SECONDS, sipDuration } from "../js/coffee.js";
   import * as THREE from "three";
   import { Renderer } from "../js/render/Renderer.js";
   import { JUMPSCARE_DURATION, restJumpscare } from "../js/render/entities/jumpscare.js";
   import { MenuScene } from "../js/menu/MenuScene.js";
-  import { CUSTOMERS, ANOMALIES } from "../js/rules.js";
+  import { CUSTOMERS, ANOMALIES, orderPrice, pizzaRecipe, pizzaRecipes } from "../js/rules.js";
   import { PREVIEW_EVENTS, listPreviewCustomerIds, resolvePreviewCustomer } from "../js/devPreview.js";
 
   const report = document.querySelector("#report");
@@ -37,6 +41,13 @@
       return renderer.info.render.calls;
     }
 
+    room.flash = .85;
+    frame();
+    check(room.lightning.visible && room.windowLight.intensity > 80 && room.stormLight.value > 0, "Relámpago");
+    room.flash = 0;
+    frame();
+    check(!room.lightning.visible && room.windowLight.intensity === 14 && !room.stormLight.value, "Fin del destello");
+    report.textContent += "Relámpago y vuelta a la luz normal correctos\n";
     const normal = resolvePreviewCustomer("nurse");
     const ids = listPreviewCustomerIds();
     check(new Set(ids).size === CUSTOMERS.length, "Vistas previas únicas");
@@ -53,6 +64,26 @@
     check(visits.length === 61, "Combinaciones disponibles");
     check(resolvePreviewCustomer("couple", "fake_manager").id === "apron", "Diálogo del gerente");
     const heads = new Set();
+    const checkPaint = person => {
+      if (heads.has(person.head)) return;
+      person.root.traverse(mesh => {
+        if (mesh.material !== room.portrait && mesh.material !== room.companionPortrait) return;
+        const { color, position, normal } = mesh.geometry.attributes;
+        check(color.count === position.count && normal.count === position.count, "Relieve del modelo");
+        check(color.array.every(n => Number.isFinite(n) && n >= 0), "Pigmento fuera de rango");
+        check(normal.array.every(Number.isFinite), "Normales del modelo");
+      });
+      const head = person.head;
+      for (const x of [-.085, .012, .085]) {
+        for (const y of [-.105, -.04, .045]) {
+          const origin = head.localToWorld(new THREE.Vector3(x, y, -.6));
+          const direction = new THREE.Vector3(0,0,1).transformDirection(head.matrixWorld);
+          const ray = new THREE.Raycaster(origin, direction, 0, .55);
+          check(ray.intersectObject(head, true).length > 0, "Cobertura de la nuca");
+        }
+      }
+      heads.add(person.head);
+    };
     for (const mode of ["eco", "auto", "high"]) {
       quality.setMode(mode);
       for (const c of [...visits, normal, null]) {
@@ -65,7 +96,8 @@
         check(room.customerShadow.visible === (!!c && c.eventId !== "no_shadow"), "Sombra " + name);
         if (c) {
           check(room.customerShadow.children.filter(s => s.visible).length === count, "Siluetas " + name);
-          for (const person of room.visitors) heads.add(person.head);
+          for (const person of room.visitors) checkPaint(person);
+          check(room.shafts.mist.value === (mode !== "eco"), "Bruma en " + mode);
           check(room.customerModels.get(c.id) === room.visitors[0], "Modelo " + name);
           const smile = c.eventId === "too_many_teeth";
           check(room.teethGroup.visible === smile, "Dientes " + name);
@@ -81,18 +113,72 @@
     }
 
     quality.setMode("auto");
+    const pair = resolvePreviewCustomer("couple","too_many_teeth");
+    pair.order = "«Una de jamón… con agua.»";
+    room.setCustomer(pair);
+    const [speaker, listener] = room.visitors;
+    room.update(.32,state);
+    check(!speaker.expression.y, "Boca en reposo sin audio");
+    const clock = { currentTime: 0 };
+    room.speech.greeting = { clock, start: 0, rounding: new Float32Array(45),
+      curve: Array.from({length: 45}, (_,i) => i === 8 || i === 29 ? .9 : 0) };
+    let blinks = 0, beats = 0;
+    for (let i=0; i<360; i++) {
+      clock.currentTime = i/60;
+      if (i === 45) room.speech.greeting = null;
+      room.update(1/60,state);
+      if (speaker.expression.x > .95 && !listener.expression.x) blinks |= 1;
+      if (listener.expression.x > .95 && !speaker.expression.x) blinks |= 2;
+      check(listener.expression.y === 0, "El acompañante escucha");
+      check(room.teethGroup.morphTargetInfluences[0] === speaker.expression.y, "Mandíbula anómala");
+      if (speaker.expression.y > .8) beats++;
+      if (i >= 45) check(!speaker.expression.y, "Boca cerrada al acabar el audio");
+    }
+    check(blinks === 3 && beats === 2, "Gestos independientes y vocales");
+    check(!speaker.expression.y && !speaker.expression.z, "Reposo tras la frase");
+    pair.order = "«Agua.»";
+    room.update(.323,state);
+    check(!speaker.expression.y, "El texto no inicia otra animación");
+    room.setCustomer(resolvePreviewCustomer("couple","normal"));
+    check(!speaker.expression.y && !room.teethGroup.morphTargetInfluences[0], "Reutilizar sin gestos previos");
+    room.setCustomer(null);
+    check(room.speech === null, "Fin de la visita");
+    write("Parpadeos, saludo y reposo correctos");
+    check(room.portrait.uniforms.grain.value === room.specter.grain.value, "Grano compartido");
+    check(room.mats.floor.uniforms.illumination.value?.isTexture, "Luz precalculada del suelo");
+    check(!renderer.shadowMap.enabled, "Mapas de sombras dinámicas");
     for (let i = 0; i < 90; i++) quality.sample(1 / 30);
     check(quality.scale < 1, "Reducción de resolución");
+    frame();
+    check(!room.shafts.mist.value, "Reducción automática de la bruma");
     for (let i = 0; i < 900; i++) quality.sample(1 / 60);
     check(quality.scale === 1, "Recuperación de resolución");
+    frame();
+    check(room.shafts.mist.value, "Recuperación de la bruma");
     write("Resolución automática correcta");
 
     menu.setActive(true);
     menu.update(1 / 60);
     menu.draw();
     const exterior = renderer.info.render.calls;
+    check(!menu.mistBanks, "Menú antes de desbloquear el sábado");
+    menu.draw(true);
+    check(menu.mistBanks.visible, "Neblina exterior del sábado");
+    menu.draw(false);
+    check(!menu.mistBanks.visible && menu.scene.fog.density === .009, "Menú tras reiniciar la semana");
     menu.setActive(false);
     const front = frame();
+    check(!room.mistBanks, "Comedor sin neblina entre semana");
+    state.saturday = true;
+    frame();
+    check(room.mistBanks.visible, "Neblina interior del sábado");
+    const drift = room.mistBanks.children[0].material.map.offset.x;
+    frame();
+    check(drift !== room.mistBanks.children[0].material.map.offset.x, "Movimiento de la neblina");
+    state.saturday = false;
+    frame();
+    check(!room.mistBanks.visible && room.scene.fog.density === .024, "Comedor tras reiniciar");
+    write("Neblina exclusiva del sábado correcta");
     function pick(id) {
       const mesh = room.interactables.find(obj => obj.userData.interactId === id);
       const center = mesh.getWorldPosition(new THREE.Vector3()).project(room.camera);
@@ -100,36 +186,261 @@
       check(room.hoverTarget === id, "Selección de " + id);
     }
     for (const id of ["freezer", "table6", "coffee"]) pick(id);
+    for (const visitor of [normal, pair, normal]) {
+      room.setCustomer(visitor, true);
+      for (let i=0;i<20;i++) advanceArrival(room,.05);
+      frame();
+      check(room.entryDoor.rotation.y < -1 && !room.customerShadow.visible, "Entrada por la puerta");
+      let arrived = false;
+      for (let i=0;i<160;i++) if (advanceArrival(room,.05)) { arrived = true; break; }
+      check(arrived && !room.arrival && room.entryDoor.rotation.y === 0 && room.customer === visitor, "Llegada al mostrador");
+    }
+    room.setCustomer(null);
+    report.textContent += "Entrada individual y en pareja correctas\n";
+    for (const id of [...ids, "couple"]) {
+      const visitor = resolvePreviewCustomer(id, "red_eyes");
+      const game = Object.assign(Object.create(Game.prototype), {
+        renderer: room, currentCustomer: visitor, refusedCount: 0, customerAttendTicks: 0,
+        audio: { click() {} }, orderVoice: { stop() {} }, getDisplayHour: () => 23,
+        hideCustomerPanel() {}, showInfo() {}, addFear() {},
+      });
+      room.setCustomer(visitor);
+      game.resolveCustomer("serve_garlic");
+      game.resolveCustomer("serve_garlic");
+      check(room.departure && game.refusedCount === 1, "Entrega única " + id);
+      const { delivery: { plate }, walkers } = room.departure;
+      const start = plate.position.z;
+      let opened = false, done = false;
+      for (let i=0; i<220 && !done; i++) {
+        done = advanceDeparture(room,.05);
+        if (i === 29) {
+          frame();
+          check(plate.parent === room.visitors[0].root && plate.position.z < start-1, "Recoge el pan " + id);
+        }
+        opened ||= room.entryDoor.rotation.y < -1;
+      }
+      check(done && opened && room.entryDoor.rotation.y === 0 &&
+        walkers.every(w => w.body.position.z < -11), "Salida con pan " + id);
+      room.setCustomer(null);
+      check(!room.departure && !room.customerGroup.visible, "Fin de entrega " + id);
+    }
+    write("Pan de ajo y salida de todos los clientes de ojos rojos correctos");
+    for (const event of ["no_shadow", "fake_manager", "normal", "pineapple_after"]) {
+      const visitor = resolvePreviewCustomer(event === "fake_manager" ? "apron" : "couple", event);
+      let fear = 0;
+      const game = Object.assign(Object.create(Game.prototype), {
+        renderer: room, currentCustomer: visitor, refusedCount: 0, customerAttendTicks: 1,
+        playing: true, audio: { click() {} }, orderVoice: { stop() {} }, getDisplayHour: () => 1,
+        hideCustomerPanel() {}, showInfo() {}, flashDamage() {}, addFear(n) { fear += n; },
+      });
+      room.setCustomer(visitor);
+      game.resolveCustomer("refuse");
+      game.resolveCustomer("refuse");
+      check(room.departure && !room.departure.delivery, "Rechazo sin plato " + event);
+      check(event === "normal" ? fear === 18 : game.refusedCount === 1, "Resultado único " + event);
+      let opened = false, done = false;
+      for (let i=0; i<200 && !done; i++) {
+        done = advanceDeparture(room,.05);
+        if (event === "no_shadow") check(!room.customerShadow.visible, "Salida sin sombra");
+        opened ||= room.entryDoor.rotation.y < -1;
+      }
+      check(done && opened && room.entryDoor.rotation.y === 0, "Salida tras rechazo " + event);
+      room.setCustomer(null);
+    }
+    write("Rechazos, sombra y salida en pareja correctos");
+    const line = [normal, pair, resolvePreviewCustomer("suit")];
+    for (let i=1; i<=line.length; i++) {
+      room.setEntryQueue(line.slice(0,i));
+      for (let tick=0; tick<80; tick++) advanceQueue(room,.05,false);
+    }
+    const queuedEyes = [...room.entryQueue.values()].flatMap(group =>
+      group.userData.walkers.map(walker => walker.person.expression));
+    check(queuedEyes.every(eye => eye.x === 0) && new Set(queuedEyes).size === queuedEyes.length,
+      "Ojos abiertos e independientes en la fila");
+    const positions = () => [...room.entryQueue.values()].flatMap(group => group.children.map(p => p.position));
+    check(positions().every(p => p.z > -12.9 && p.z <= -5), "Fila dentro del comedor");
+    while (line.length) {
+      let arrived = false;
+      for (let tick=0; tick<180 && !arrived; tick++) {
+        arrived = advanceQueue(room,.05,true);
+        const people = positions();
+        for (let i=1;i<people.length;i++) {
+          check(people[i].distanceTo(people[i-1]) > .65, "Separación de la fila");
+        }
+      }
+      check(arrived, "Avance al mostrador");
+      line.shift();
+      room.setEntryQueue(line);
+    }
+    report.textContent += "Fila interior y separación correctas\n";
+    let payments = 0, paymentTime = 0;
+    const orders = Object.assign(Object.create(Game.prototype), {
+      renderer: room, ovenOn: true, servedCount: 0,
+      audio: { tone() {}, click() {}, cashRegister() { payments++; return () => paymentTime; } }, showInfo() {}, getDisplayHour: () => 22,
+    });
+    orders.resetPizzaOrders();
+    const pizzaUnderPointer = () => {
+      const center = room.counterPizza.getWorldPosition(new THREE.Vector3()).project(room.camera);
+      room.pick((center.x + 1) * room.w / 2, (1 - center.y) * room.h / 2);
+      return room.getHoverTarget() === "pizza";
+    };
+    check(!room.counterPizza.visible && !pizzaUnderPointer(), "Mostrador vacío");
+    orders.currentCustomer = normal;
+    orders.addFear = () => {};
+    orders.clearCustomer = () => { orders.currentCustomer = null; };
+    orders.resolveCustomer("serve_pizza");
+    const table = orders.pizzaOrders[0].table;
+    orders.setCounterOrder(pizzaRecipes[0][0]);
+    check(room.registerPrice === 95, "Precio de margarita");
+    orders.setCounterOrder(null);
+    check(room.registerPrice === orderPrice(normal.order) && room.registerPrice > 0, "Precio en espera");
+    orders.deliverPizza();
+    check(!payments, "Sin cobro antes de terminar");
+    check(room.tables[table].guests && !orders.currentCustomer && orders.servedCount === 0, "Cliente espera en mesa");
+    check(room.tables[table].seats.length === 4, "Cuatro sillas por mesa");
+    orders.queuePizza(resolvePreviewCustomer("couple"));
+    orders.queuePizza(normal);
+    check(new Set(orders.pizzaOrders.map(order => order.table)).size === 3, "Mesas independientes");
+    const seatedEyes = room.tables[orders.pizzaOrders[1].table].walkers.map(w => w.person.expression);
+    check(seatedEyes.every(eye => eye.x === 0) && seatedEyes[0] !== seatedEyes[1], "Ojos al ir a la mesa");
+    const seatedPair = room.tables[orders.pizzaOrders[1].table].guests.children;
+    const guest = room.tables[table].guests.children[0];
+    const start = guest.getWorldPosition(new THREE.Vector3());
+    check(Math.abs(start.z + 2.25) < .01, "Salida del mostrador");
+    for (let i=0; i<30; i++) room.update(.05, state);
+    const halfway = guest.getWorldPosition(new THREE.Vector3());
+    check(halfway.distanceTo(start) > 1, "Pasos hacia la mesa");
+    room.update(.05, { ...state, freezeGuests: true });
+    check(guest.getWorldPosition(new THREE.Vector3()).equals(halfway), "Pausa de la caminata");
+    for (let i=0; i<200; i++) room.update(.05, state);
+    for (const order of orders.pizzaOrders) {
+      for (const walker of room.tables[order.table].walkers) {
+        check(!walker.path && walker.body.position.y < .6, "Cliente sentado antes de la entrega");
+      }
+    }
+    let openFrames = 0;
+    for (let i=0; i<360; i++) {
+      room.update(1/60, state);
+      if (seatedEyes[0].x === 0) openFrames++;
+    }
+    check(openFrames > 300 && openFrames < 360, "Parpadeo en la mesa");
+    check(seatedPair[0].position.distanceTo(seatedPair[1].position) > 1, "Dos sillas para la pareja");
+    orders.ovenOn = false;
+    orders.updatePizzaOrders(12);
+    check(room.ovenPizza.visible && !room.counterPizza.visible && !pizzaUnderPointer(), "Pizza en horno apagado");
+    check(room.counterPizza.userData.recipe === pizzaRecipe(normal.order), "La fila respeta la receta en curso");
+    orders.ovenOn = true;
+    orders.updatePizzaOrders(11.5);
+    check(room.ovenPizza.visible && !room.counterPizza.visible && !room.pizzaBoard.visible, "Pizza aún en horno");
+    orders.updatePizzaOrders(.5);
+    frame();
+    check(!room.ovenPizza.visible && room.pizzaBoard.visible && pizzaUnderPointer(), "Pizza lista y seleccionable");
+    orders.isLookingBehind = () => false;
+    orders.prefersButtonLook = () => true;
+    orders.playing = true;
+    orders.onPointer({
+      target: document.querySelector("canvas"), button: 0,
+      clientX: (room.ndc.x + 1)*room.w/2, clientY: (1-room.ndc.y)*room.h/2,
+    }, true);
+    check(!room.counterPizza.visible && !room.pizzaBoard.visible &&
+      !room.tables[table].guests && orders.servedCount === 1, "Entrega por clic");
+    check(room.ovenPizza.visible && room.counterPizza.userData.recipe === pizzaRecipe(orders.pizzaOrders[0].customer.order),
+      "Siguiente pizza en el horno");
+    check(payments === 1 && room.registerPrice === orderPrice(orders.pizzaOrders[0].customer.order), "Cobro y siguiente pedido");
+    for (const [time, expected] of [[.18,.215],[.65,.215],[.8,.1075],[.92,0]]) {
+      paymentTime = time;
+      frame();
+      check(Math.abs(room.registerDrawer.position.z - expected) < .001 &&
+        room.registerTray.visible === (expected > 0), "Recorrido del cajón a " + time);
+    }
+    orders.resetPizzaOrders();
+    check(room.registerPrice === 0 && !room.ovenPizza.visible, "Caja y horno vacíos");
+    orders.queuePizza(resolvePreviewCustomer("nurse", "wrong_pineapple_early"));
+    orders.updatePizzaOrders(12);
+    orders.getDisplayHour = () => 1;
+    orders.deliverPizza();
+    check(payments === 1 && !room.counterPizza.visible && room.registerPrice === 0, "Piña retirada sin cobro");
+    report.textContent += "Pedido, espera, horno y entrega por clic correctos\n";
+    const pizzaMap = room.counterPizza.material.map;
+    const mapVersion = pizzaMap.version;
+    room.setPizzaReady(true, "pepperoni|pineapple");
+    const pineapple = room.counterPizza.children[0];
+    const chunk = new THREE.Matrix4();
+    check(pineapple.visible && pineapple.count > 0 && pizzaMap.version > mapVersion, "Piña visible con textura nueva");
+    for (let i = 0; i < pineapple.count; i++) {
+      pineapple.getMatrixAt(i, chunk);
+      check(chunk.elements[12] > 0, "Piña solo en su mitad");
+    }
+    room.setPizzaReady(true, "mushroom");
+    check(!pineapple.visible && room.counterPizza.material.map === pizzaMap, "Cambio de ingredientes sin otra textura");
+    room.setPizzaReady(false);
+    const { cup, stream, home, liquid } = room.coffee;
+    const led = room.coffeeReadyLight.material.color;
+    const full = liquid.scale.y;
+    state.coffeeRemaining = COFFEE_SECONDS - 1.35;
+    frame();
+    const sip = cup.getWorldPosition(new THREE.Vector3()).project(room.camera);
+    check(Math.abs(sip.x)<1 && Math.abs(sip.y)<1 && led.r > led.g && !stream.visible, "Sorbo visible y piloto rojo");
+    state.coffeeRemaining = COFFEE_SECONDS - sipDuration - .5;
+    frame();
+    check(cup.position.equals(home) && stream.visible && liquid.scale.y < full*.1, "Taza vacía en bandeja");
+    state.coffeeRemaining = (COFFEE_SECONDS - sipDuration) * .45;
+    frame();
+    check(liquid.scale.y > full*.5 && liquid.scale.y < full && led.r > led.g, "Recarga progresiva");
+    state.coffeeRemaining = 0;
+    frame();
+    check(!stream.visible && led.g > led.r && liquid.scale.y === full, "Taza llena y piloto verde");
+    report.textContent += "Sorbo, llenado y piloto correctos\n";
     room.setCustomer(normal);
     const customer = frame();
+    check(customer - front <= 5, "Coste de dibujo de un cliente");
     room.setCustomer(null);
     state.freezerOpen = true;
     frame();
-    check(room.freezerMist.visible && room.freezerDoorAngle < 0, "Congelador abierto");
+    check(room.freezerMist.visible && room.freezerDoorAngle > 0, "Congelador abierto");
     room.setLookingBehind(true);
     room.baseYaw = Math.PI;
     const kitchen = frame();
+    check(!room.backForest.visible, "Bosque oculto con la puerta cerrada");
     pick("door");
     pick("oven");
     state.ovenOn = state.doorLocked = false;
     frame();
-    check(!room.ovenMouth.visible && !room.embers.visible && !room.ovenLight.intensity, "Horno apagado");
-    check(!room.doorBolt.visible && room.doorAngle > 0, "Puerta abierta");
+    check(!room.ovenMouth.visible && !room.embers.visible && !room.ovenLight.intensity &&
+      !room.fireLight.value, "Horno apagado sin reflejos");
+    check(room.backForest.visible && !room.doorBolt.visible && room.doorAngle > 0, "Puerta abierta");
     room.triggerJumpscare();
-    frame();
     check(room.jumpGroup.visible && room.jumpVoid.visible && !room.root.visible, "Susto");
+    check(room.jumpHands.visible && room.jumpHands.children.length === 2, "Manos del espectro");
+    const hand = room.jumpHands.children[0];
+    const initialGrip = hand.material.uniforms.grip.value;
     const initialJaw = room.specter.opening.value;
     const initialZ = room.jumpGroup.position.z;
+    frame();
     room.update(0.4, state);
     check(room.jumpGroup.position.z > initialZ, "Avance del susto");
     check(room.specter.opening.value > initialJaw, "Apertura de la mandíbula");
     check(room.specter.drift.value > 0, "Movimiento del velo");
     room.draw(state);
     const scare = renderer.info.render.calls;
-    room.update(JUMPSCARE_DURATION, state);
+    room.update(1.3, state);
+    check(hand.material.uniforms.grip.value > initialGrip, "Agarre del espectro");
+    const leanZ = room.jumpGroup.position.z;
+    room.update(.35, state);
+    check(room.jumpGroup.visible && room.jumpGroup.position.z > leanZ, "Último acercamiento");
+    room.update(.19, state);
+    const beforeBite = room.jumpGroup.position.z;
+    room.update(.36, state);
+    check(room.jumpGroup.position.z > beforeBite && room.specter.opening.value > .6, "Entrada en la boca");
+    room.update(.16, state);
+    check(room.specter.opening.value < .1 && !room.jumpHands.visible, "Cierre de la mandíbula");
+    room.update(.09, state);
+    check(!room.jumpGroup.visible && room.jumpVoid.visible, "Oscuridad tras la mordida");
+    room.update(JUMPSCARE_DURATION - 2.85, state);
     frame();
-    check(!room.jumpGroup.visible && !room.jumpVoid.visible && room.root.visible, "Volver a la sala");
+    check(!room.jumpGroup.visible && !room.jumpVoid.visible && !room.jumpHands.visible && room.root.visible, "Volver a la sala");
     room.triggerJumpscare();
+    check(hand.material.uniforms.grip.value === initialGrip, "Reiniciar agarre");
     check(room.specter.opening.value === initialJaw && room.specter.drift.value === 0, "Repetir el susto");
     restJumpscare(room);
     check(!room.jumpVoid.visible && room.specter.drift.value === 0, "Vista estática");

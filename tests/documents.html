@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><title>Pruebas de documentos</title><pre id="report">Comprobando documentos…</pre>
+<script type="module">
+const source = new DOMParser().parseFromString(await (await fetch("../index.html")).text(),"text/html");
+const sheets = ["letter","intro","rules"].map(id => source.getElementById("screen-"+id).outerHTML).join("");
+const frame = document.createElement("iframe");
+document.body.append(frame);
+const results = [];
+for (const [width,height] of [[390,844],[844,390],[568,320],[320,568]]) {
+  frame.style.width = width+"px"; frame.style.height = height+"px";
+  frame.srcdoc = '<base href="'+new URL("../",location.href)+'"><link rel="stylesheet" href="css/style.css">'+sheets+
+    '<script type="module">import {fitDocuments} from "./js/documentFit.js";import {RULES} from "./js/rules.js";document.querySelector("#rules-list").innerHTML=RULES.map(r=>"<li>"+r.text+"</li>").join("");fitDocuments();window.ready=true;<\/script>'.replace("<\\/script>","<"+"/script>");
+  await new Promise(resolve => frame.onload = resolve);
+  const win = frame.contentWindow;
+  await win.document.fonts.ready;
+  await new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  for (const section of win.document.querySelectorAll(".screen")) {
+    section.classList.add("active");
+    await new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const sheet = section.firstElementChild;
+    const bounds = sheet.getBoundingClientRect();
+    if (bounds.top < -1 || bounds.bottom > height+1) throw Error(width+"×"+height+" "+section.id+" desborda "+bounds.height);
+    const next = sheet.querySelector(".document-pager button:last-child");
+    let count = 0;
+    do {
+      const b = sheet.getBoundingClientRect();
+      if (b.top < -1 || b.bottom > height+1) throw Error(section.id+" página fuera de pantalla");
+      for (const text of sheet.querySelectorAll(".letter-body p, .intro-body p, .intro-list li, #rules-list li")) {
+        if (text.getClientRects().length && parseFloat(win.getComputedStyle(text).fontSize) < 16) throw Error("Texto pequeño");
+      }
+      count++;
+      if(next.disabled) break;
+      next.click();
+    } while(count<30);
+    if(count===30) throw Error("Paginación interminable");
+    results.push(width+"×"+height+" · "+section.id+" · "+count+" páginas correctas");
+    section.classList.remove("active");
+  }
+}
+document.querySelector("#report").textContent=results.join("\n")+"\nPruebas completadas";
+</script>

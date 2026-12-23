@@ -18,9 +18,10 @@ export function buildMenu(r) {
       ctx.fillText(name.padEnd(15, "·") + [95, 110, 130, 115, 45][i], 256, 148 + i * 46);
     });
   }, 512, 384);
-  r.box(2.85, 2.21, 0.15, r.mats.wood, 1.78, 1.8, 12.97);
+  r.box(.15, 2.21, 2.85, r.mats.wood, 5.46, 1.81, 5.15);
   const board = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.06),
     new THREE.MeshBasicMaterial({ map, color: 0xdca782, toneMapped: false }));
-  board.position.set(1.78, 1.8, 12.88);
+  board.rotation.y = -Math.PI/2;
+  board.position.set(5.37, 1.81, 5.15);
   r.root.add(board);
 }

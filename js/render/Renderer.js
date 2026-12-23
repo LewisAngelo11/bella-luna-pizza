@@ -1,3 +1,5 @@
+import { updateSaturdayMist } from "./weather.js";
+import { dressPizza } from "./entities/counter.js";
 /**
  * Orquestador Three.js — sala modular, optimizado.
  */
@@ -7,7 +9,8 @@ import { RenderQuality } from "./quality.js";
 import { buildMaterials } from "./materials.js";
 import { attachMeshHelpers } from "./mesh.js";
 import { buildEntities, applyCustomer } from "./entities/index.js";
-import { JUMPSCARE_DURATION, poseJumpscare } from "./entities/jumpscare.js";
+import { clearImpactShake, JUMPSCARE_DURATION, poseJumpscare } from "./entities/jumpscare.js";
+import { seatCustomer, syncEntryQueue } from "./entities/customer.js";
 import { setupLights } from "./lights.js";
 import { updateFrame } from "./systems/frameUpdate.js";
 
@@ -99,11 +102,17 @@ export class Renderer {
     setupLights(this);
     // Conservar la separación comedor/cocina para el descarte fuera de cámara.
     instanceStatic(this.root, [
-      this.customerGroup, this.doorPivot, this.freezerGroup, this.ovenGroup,
-      this.coffeeReadyLight, ...Object.values(this.tables).map(t => t.flame),
+      this.entryDoor, this.customerGroup, this.doorPivot, this.freezerGroup, this.ovenGroup,
+      this.registerDrawer, this.coffee.cup, this.coffee.stream, this.coffeeReadyLight, ...Object.values(this.tables).map(t => t.flame),
     ], obj => Math.sign(obj.matrixWorld.elements[14]));
+    instanceStatic(this.registerTray);
     instanceStatic(this.ovenGroup);
     instanceStatic(this.freezerGroup, [this.freezerDoorPivot]);
+    // Dibujar las superficies grandes al final de los opacos. Los píxeles
+    // tapados por muebles o clientes se descartan con la prueba de profundidad.
+    for (const mesh of this.root.children) {
+      if (mesh.material === this.mats.wall || mesh.material === this.mats.floor) mesh.renderOrder = 1;
+    }
     this.roomReady = true;
   }
 
@@ -146,9 +155,50 @@ export class Renderer {
     this.quality.resize();
   }
 
-  setCustomer(c) {
+  setEntryQueue(guests) {
+    if (guests.length) this.prepareRoom();
+    if (this.roomReady) syncEntryQueue(this, guests);
+  }
+
+  setCustomer(c, entering = false) {
     this.prepareRoom();
-    applyCustomer(this, c);
+    applyCustomer(this, c, entering);
+  }
+
+  openRegister(clock) {
+    const start = this.t;
+    this.paymentClock = clock ?? (() => this.t - start);
+  }
+
+  resetRegister() {
+    this.paymentClock = null;
+    if (!this.registerDrawer) return;
+    this.registerDrawer.position.z = 0;
+    this.registerTray.visible = false;
+  }
+
+  startBaking(recipe) {
+    this.prepareRoom();
+    // La misma textura pasa del horno al mostrador sin volver a pintar la receta.
+    dressPizza(this.counterPizza, recipe);
+    this.ovenPizza.geometry = this.counterPizza.geometry;
+    this.ovenPizza.visible = true;
+    this.quality.dirty = true;
+  }
+
+  setPizzaReady(ready, recipe) {
+    if (!this.roomReady) return;
+    if (ready) dressPizza(this.counterPizza, recipe);
+    this.ovenPizza.visible = false;
+    this.counterPizza.visible = this.pizzaBoard.visible = ready;
+    if (!ready && this.hoverTarget === "pizza") this.hoverTarget = null;
+    this.quality.dirty = true;
+  }
+
+  setTableGuest(table, guest) {
+    this.prepareRoom();
+    seatCustomer(this, table, guest);
+    this.quality.dirty = true;
   }
 
   setLookingBehind(v) {
@@ -190,7 +240,7 @@ export class Renderer {
     if (this.isMobileLook()) {
       return this.lookingBehind ? 0.85 : 1.05;
     }
-    return this.lookingBehind ? 0.4 : 0.55;
+    return this.lookingBehind ? 0.8 : 0.55;
   }
 
   maxLookPitch() {
@@ -215,7 +265,8 @@ export class Renderer {
     this.ndc.y = -(clientY / this.h) * 2 + 1;
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.interactables, false);
-    this.hoverTarget = hits.length ? hits[0].object.userData.interactId || null : null;
+    const hit = hits.find(({ object }) => object !== this.counterPizza || object.visible);
+    this.hoverTarget = hit?.object.userData.interactId ?? null;
     this.hoverTable6 = this.hoverTarget === "table6";
     this.lookingTable6 = this.hoverTable6 && !this.lookingBehind;
   }
@@ -243,10 +294,12 @@ export class Renderer {
   }
 
   clearJumpscare() {
+    clearImpactShake(this);
     this.root.visible = true;
     this.jumpscare = 0;
     if (this.jumpGroup) this.jumpGroup.visible = false;
     if (this.jumpVoid) this.jumpVoid.visible = false;
+    if (this.jumpHands) this.jumpHands.visible = false;
     this.scene.background.setHex(0x0a1119);
     if (this.scene.fog) {
       this.scene.fog.color.setHex(0x0a1119);
@@ -262,6 +315,8 @@ export class Renderer {
   draw(state) {
     this.prepareRoom();
     const hour = state?.hourDecimal ?? 23;
+    const saturday = state?.saturday && this.jumpscare <= 0;
+    updateSaturdayMist(this, saturday);
     if (this.jumpscare > 0) {
       this.scene.background.setHex(0x000000);
       if (this.scene.fog) {
@@ -269,7 +324,8 @@ export class Renderer {
         this.scene.fog.density = 0;
       }
     } else {
-      this.scene.fog.density = hour >= 0 && hour < 5 ? 0.039 : 0.024;
+      this.scene.fog.color.setHex(saturday ? 0x536877 : 0x0a1119);
+      this.scene.fog.density = saturday ? .087 : hour >= 0 && hour < 5 ? .039 : .024;
     }
     this.renderer.toneMappingExposure = 1.28;
     this.renderer.render(this.scene, this.camera);

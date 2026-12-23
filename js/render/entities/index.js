@@ -9,7 +9,6 @@ import { buildDoor } from "./door.js";
 import { buildKitchenProps } from "./kitchenProps.js";
 import { buildTables } from "./tables.js";
 import { buildLamp } from "./lamp.js";
-import { buildPizzaBoxes } from "./pizzaBoxes.js";
 import { buildPlant } from "./plant.js";
 import { buildPoster } from "./poster.js";
 import { buildClock } from "./clock.js";
@@ -34,7 +33,6 @@ export function buildEntities(r) {
   buildKitchenProps(r);
   buildTables(r);
   buildLamp(r);
-  buildPizzaBoxes(r);
   buildPlant(r);
   buildPoster(r);
   buildClock(r);

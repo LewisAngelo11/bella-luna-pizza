@@ -35,16 +35,25 @@
     <!-- MENÚ -->
     <section id="screen-menu" class="screen active">
       <div class="menu-content">
-        <p class="eyebrow">Turno nocturno · Contrato temporal</p>
+        <p class="eyebrow" id="menu-night">Noche 1 de 5</p>
         <h1>BELLA LUNA<br /><span>PIZZA</span></h1>
         <p class="tagline">
           Se contrata personal en el turno nocturno.<br />
           Horario: 22:00 – 06:00
         </p>
         <div class="menu-actions">
+          <button id="btn-saturday" class="btn" hidden>Aceptar turno del sábado</button>
+          <button id="btn-epilogue" class="btn ghost" hidden>Volver a ver el epílogo</button>
           <button id="btn-start" class="btn primary">JUGAR</button>
           <button id="btn-rules-preview" class="btn ghost">INSTRUCCIONES</button>
         </div>
+        <dialog id="reset-week" aria-labelledby="reset-title" aria-describedby="reset-detail reset-note">
+          <h2 id="reset-title">¿Reiniciar la semana?</h2>
+          <p id="reset-detail">Volverás a la noche 1. El sábado quedará bloqueado hasta que vuelvas a superar las cinco noches.</p>
+          <small id="reset-note">P. D. Aún me falta alguien para el sábado por la noche. — Luna</small>
+          <button class="btn ghost" id="reset-cancel" autofocus>Cancelar</button>
+          <button class="btn danger" id="reset-confirm">Reiniciar semana</button>
+        </dialog>
         <p class="hint hint-desktop">Ratón: mirar · Click: interactuar · Click derecho: girar atrás · H: horno · F: congelador · C: café · Sobrevive hasta las 6:00.</p>
         <p class="hint hint-touch">Flechas: mirar · Toca para interactuar · «Mirar atrás» para la cocina · Sobrevive hasta las 6:00.</p>
         <div class="menu-settings">
@@ -55,9 +64,13 @@
               <option value="high">Alta resolución</option>
             </select>
           </label>
-          <label class="scare-option">Jumpscare al perder
-            <input type="checkbox" role="switch" name="jumpscare" autocomplete="off" checked />
-          </label>
+          <div class="scare-setting">
+            <label class="scare-option">Jumpscare al perder
+              <input type="checkbox" role="switch" name="jumpscare" autocomplete="off" checked />
+            </label>
+            <button id="scare-lock" type="button" aria-label="Jumpscare obligatorio" aria-describedby="scare-tip" hidden>ⓘ</button>
+            <span id="scare-tip" role="tooltip">El sábado se juega con jumpscare. El modo práctica no está disponible esta noche.</span>
+          </div>
         </div>
         <p class="menu-version" id="menu-version"></p>
       </div>
@@ -102,12 +115,13 @@
     <!-- INTRODUCCIÓN -->
     <section id="screen-intro" class="screen">
       <div class="paper intro-paper">
-        <p class="eyebrow-ink">Tu primer turno · 22:00 – 06:00</p>
+        <p class="eyebrow-ink">Turno nocturno · 22:00 – 06:00</p>
         <h2>Antes de abrir</h2>
         <div class="intro-body">
           <p>
             Trabajas detrás del mostrador. Atiendes pedidos, vigilas el local
-            y terminas hasta las seis.
+            y terminas hasta las seis. Al tomar un pedido de pizza, el cliente espera en una mesa.
+            Cuando termine la cuenta atrás, toca la pizza del mostrador para entregarla.
           </p>
           <ul class="intro-list">
             <li><strong>Mueve el ratón</strong> para mirar alrededor.</li>
@@ -164,8 +178,11 @@
           <div class="fear-bar"><div id="fear-fill"></div></div>
         </div>
         <div class="shift-wrap">
+          <span id="night-status" class="clock-label"></span>
           <span id="shift-status">ABIERTO</span>
+          <span id="pizza-status" class="hidden" role="status"></span>
         </div>
+        <div id="info-banner" class="info-banner hidden" role="status"></div>
       </header>
 
       <aside id="rules-panel" class="rules-panel">
@@ -174,7 +191,6 @@
       </aside>
 
       <div id="event-banner" class="event-banner warning-banner hidden" role="alert"></div>
-      <div id="info-banner" class="info-banner hidden" role="status"></div>
 
       <div id="look-pad" class="look-pad" aria-label="Controles de cámara">
         <button type="button" class="look-btn look-left" data-look-x="-1" data-look-y="0" aria-label="Mirar a la izquierda">‹</button>

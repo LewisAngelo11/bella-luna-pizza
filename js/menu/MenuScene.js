@@ -1,17 +1,20 @@
 /** Exterior nocturno del menú. Comparte el contexto WebGL con la partida. */
 import * as THREE from "three";
+import { woodland } from "./woodland.js";
 import { instanceStatic } from "../render/instances.js";
 import { glow, texCanvas } from "../render/texUtils.js";
-import { grain, noise, rainSheet } from "../render/weather.js";
+import { grain, noise, rainSheet, updateSaturdayMist } from "../render/weather.js";
 import { asphaltTexture, glassTexture, moonTexture, signTexture, skyTexture } from "./exterior.js";
 
 export const VERSION = "v0.10.0 · turno nocturno";
 
 export class MenuScene {
-  constructor(renderer) {
+  constructor(renderer, { dawn = false } = {}) {
     this.renderer = renderer;
+    this.dawn = dawn;
     this.active = false;
     this.t = 0;
+    this.flash = 0;
     this.pointerX = this.pointerY = 0.5;
     this.entering = false;
     this._enterAnim = null;
@@ -19,7 +22,7 @@ export class MenuScene {
     this._camFovBase = 46;
 
     this.scene = new THREE.Scene();
-    this.scene.background = skyTexture();
+    this.scene.background = skyTexture(dawn);
     this.scene.fog = new THREE.FogExp2(0x142338, 0.009);
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.1, 120);
     this._camBase = new THREE.Vector3();
@@ -34,11 +37,13 @@ export class MenuScene {
     this._buildBuilding();
     this._buildProps();
     instanceStatic(this.root, [this.doorGlass, this.neonBoard]);
-    this.moonMesh = this.plane(1, 1, new THREE.MeshBasicMaterial({
-      map: moonTexture(), transparent: true, depthWrite: false, toneMapped: false, fog: false,
+    if (!dawn) {
+      this.moonMesh = this.plane(1, 1, new THREE.MeshBasicMaterial({
+        map: moonTexture(), transparent: true, depthWrite: false, toneMapped: false, fog: false,
     }), 0, 0, -55, this.camera);
     this.moonMesh.renderOrder = -10;
     this.rain = rainSheet(this.camera, 0, 0, -1.8, 6, 1.7, 0.24);
+    }
 
     this._onMove = e => {
       if (!this.active) return;
@@ -67,17 +72,21 @@ export class MenuScene {
   }
 
   _buildLights() {
-    this.scene.add(new THREE.HemisphereLight(0x9fceff, 0x885044, 1.2));
-    const moon = new THREE.DirectionalLight(0xb9dfff, 0.84);
+    this.stormHemi = new THREE.HemisphereLight(0x9fceff, 0x885044, 1.2);
+    this.scene.add(this.stormHemi);
+    const moon = new THREE.DirectionalLight(this.dawn ? 0xffdec1 : 0xb9dfff, 0.84);
     moon.position.set(-8, 11, 4);
     this.scene.add(moon);
+    this.stormMoon = moon;
     this.neonLight = new THREE.PointLight(0xff3b1c, 9, 8);
     this.neonLight.position.set(0, 4.8, 4.67);
     this.root.add(this.neonLight);
+    this.interiorLights = [];
     for (const x of [-3.2, 3.2]) {
       const light = new THREE.PointLight(0xff8c41, 5.8, 6);
       light.position.set(x, 1.52, 4.2);
       this.root.add(light);
+      this.interiorLights.push(light);
     }
   }
 
@@ -85,11 +94,48 @@ export class MenuScene {
     const road = this.plane(26, 14, new THREE.MeshBasicMaterial({
       map: asphaltTexture(), toneMapped: false,
     }), 0, 0.01, 12);
+    this.roadMaterial = road.material;
     road.rotation.x = -Math.PI / 2;
-    this.plane(100, 85, new THREE.MeshBasicMaterial({ color: 0x0d111a }), 0, 0, 0).rotation.x = -Math.PI / 2;
+    const ground = this.plane(100, 85, new THREE.MeshBasicMaterial({ color: 0x0d111a }), 0, 0, 0);
+    ground.rotation.x = -Math.PI / 2;
+    if (this.dawn) {
+      // Difuminar el límite del suelo contra el bosque detrás de la niebla.
+      ground.material.alphaMap = texCanvas((ctx, w, h) => {
+        const fade = ctx.createRadialGradient(w/2,h/2,w*.21,w/2,h/2,w*.49);
+        fade.addColorStop(0, "#fff");
+        fade.addColorStop(1, "#000");
+        ctx.fillStyle = fade;
+        ctx.fillRect(0,0,w,h);
+      }, 64, 64);
+      ground.material.alphaMap.colorSpace = THREE.NoColorSpace;
+      ground.material.transparent = true;
+      ground.renderOrder = -2;
+    }
     this.trim = new THREE.MeshStandardMaterial({ color: 0x2d2227, roughness: 0.62 });
     const concrete = new THREE.MeshStandardMaterial({ color: 0x6a6363, roughness: 0.54 });
     for (let i = -5; i <= 5; i++) this.box(1.23, 0.13, 1.7, concrete, i * 1.25, 0.065, 4.18);
+    this.pineWind = this.dawn ? null : new THREE.Vector2();
+    this.root.add(woodland(this.pineWind));
+
+    // Bordillos de hormigón por tramos, con una entrada para coches de seis metros.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 14; i++) {
+        this.box(.24, .18, .99, concrete, side*13, .09, 5.5+i);
+      }
+      for (let i = 0; i < 6; i++) {
+        this.box(.99, .18, .24, concrete, side*(7.4+i), .09, 5);
+      }
+      for (let i = 0; i < 10; i++) {
+        this.box(.99, .18, .24, concrete, side*(3.5+i), .09, 19);
+      }
+    }
+    const reflector = new THREE.MeshBasicMaterial({color:0xc68a44});
+    for (let i = -4; i <= 4; i++) {
+      if (i === 0) continue;
+      const x = i*2.64;
+      this.box(1.62,.13,.21,concrete,x,.075,5.78);
+      for (const side of [-1,1]) this.box(.19,.055,.015,reflector,x+side*.59,.085,5.89);
+    }
   }
 
   _buildBuilding() {
@@ -115,6 +161,8 @@ export class MenuScene {
     this.box(12, 0.36, 0.2, trim, 0, 0.26, 3.48);
     const windows = new THREE.MeshBasicMaterial({ map: glassTexture(), toneMapped: false });
     const door = new THREE.MeshBasicMaterial({ map: glassTexture(true), toneMapped: false });
+    this.windowMaterials = [windows, door];
+    this.windowGlows = [];
     for (const x of [-3.24, 0, 3.24]) {
       const w = x ? 3.54 : 1.6, h = x ? 2.03 : 2.78, y = x ? 1.89 : 1.51;
       this.box(w + 0.24, h + 0.22, 0.25, trim, x, y, 3.51);
@@ -125,7 +173,7 @@ export class MenuScene {
         this.box(0.083, 2.03, 0.115, trim, x, y, 3.69);
       }
       this.box(w, 0.06, 0.11, trim, x, 2.46, 3.69);
-      glow(this.root, 0xff5d19, 0.22, x, y, 3.8, w * 1.7, h * 1.7);
+      this.windowGlows.push(glow(this.root, 0xff5d19, 0.22, x, y, 3.8, w * 1.7, h * 1.7));
     }
     this.box(0.06, 0.65, 0.13, trim, 0.65, 1.38, 3.76);
     this.box(1.56, 0.08, 0.08, trim, 0, 1.12, 3.7);
@@ -139,7 +187,7 @@ export class MenuScene {
       ctx.font = "bold 44px sans-serif";
       ctx.fillText("ABIERTO", w / 2, 48);
     }, 256, 68);
-    this.plane(1.03, 0.28, new THREE.MeshBasicMaterial({ map: open, toneMapped: false }), 0, 2.19, 3.71);
+    this.openSign = this.plane(1.03, 0.28, new THREE.MeshBasicMaterial({ map: open, toneMapped: false }), 0, 2.19, 3.71);
 
     this.box(6.1, 1.97, 0.22, trim, 0, 5.18, 3.53);
     this.neonBoard = this.plane(5.98, 1.87, new THREE.MeshBasicMaterial({
@@ -162,6 +210,12 @@ export class MenuScene {
 
   _buildProps() {
     const trim = this.trim;
+    // Farol junto a la valla, detrás del bordillo.
+    this.box(.095,3.65,.095,trim,8.46,1.825,4.54);
+    this.box(.11,.085,.85,trim,8.46,3.65,4.93);
+    this.box(.48,.14,.63,trim,8.46,3.58,5.36);
+    this.box(.4,.08,.55,new THREE.MeshBasicMaterial({color:0xffe3a8}),8.46,3.47,5.36);
+    glow(this.root,0xffb75b,.6,8.46,3.44,5.57,2.3,1.9);
     for (const x of [-5.3, 5.3]) {
       this.box(0.56, 0.45, 0.51, trim, x, 0.33, 4.07);
       const plant = new THREE.Mesh(new THREE.IcosahedronGeometry(0.39, 1),
@@ -187,6 +241,12 @@ export class MenuScene {
 
   _syncMenuFraming() {
     const portrait = this.camera.aspect < 1;
+    if (this.dawn) {
+      this._camFovBase = portrait ? 64 : 48;
+      this._camBase.set(-4.7, 1.67, portrait ? 17 : 15);
+      this._lookBase.set(0, 2.45, 1);
+      return;
+    }
     this._camFovBase = portrait ? 56 : 46;
     this._camBase.set(-6.2, portrait ? 3.2 : 2.55, 11.4);
     this._lookBase.set(6, portrait ? 2.2 : 1.85, -0.5);
@@ -315,6 +375,16 @@ export class MenuScene {
   update(dt) {
     if (!this.active) return;
     this.t += dt;
+    if (this.pineWind) {
+      const gust = .72 + .28*Math.sin(this.t*.61);
+      const phase = this.t*1.38;
+      this.pineWind.set(gust*Math.sin(phase), gust*Math.cos(phase));
+    }
+    const flash = this.flash;
+    this.stormHemi.intensity = 1.2 + flash*2.2;
+    this.stormMoon.intensity = .84 + flash*5;
+    this.roadMaterial.color.setRGB(1+flash*2, 1+flash*2.8, 1+flash*4);
+    this.scene.backgroundIntensity = 1 + flash*2.5;
 
     if (this.entering && this._enterAnim) {
       const anim = this._enterAnim;
@@ -350,11 +420,14 @@ export class MenuScene {
     this.neonBoard.material.color.setScalar(pulse);
     this.neonLight.intensity = 9 * pulse;
     this.neonHalo.material.opacity = 0.19 * pulse;
-    this.rain.offset.set(this.t * 0.14, this.t * 0.58);
+    this.rain?.offset.set(this.t * 0.14, this.t * 0.58);
   }
 
-  draw() {
+  draw(saturday = false) {
     if (!this.active) return;
+    this.scene.fog.color.setHex(this.dawn ? 0x697f90 : saturday ? 0x526579 : 0x142338);
+    this.scene.fog.density = saturday ? .026 : .009;
+    updateSaturdayMist(this, saturday, true);
     this.renderer.toneMappingExposure = 1.38;
     this.renderer.render(this.scene, this.camera);
   }

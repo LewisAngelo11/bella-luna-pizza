@@ -3,8 +3,9 @@ import { glow, softDisc } from "../texUtils.js";
 
 export function buildFreezer(r) {
   const g = r.freezerGroup = new THREE.Group();
-  g.position.set(-4.3, 0, 5.4);
-  g.rotation.y = 0.32;
+  r.freezerRestX = -4.94;
+  g.position.set(r.freezerRestX, 0, 3.85);
+  g.rotation.y = Math.PI / 2;
   r.root.add(g);
   const { metal, metalDark } = r.mats;
   const cabinet = r.mat(0x83abba, { roughness: 0.44, metalness: 0.27 });
@@ -20,13 +21,14 @@ export function buildFreezer(r) {
   }
   for (let i = 0; i < 10; i++) r.box(0.058, 0.13, 0.02, metalDark, i * 0.103 - 0.46, 0.12, 0.48, g);
   const pivot = r.freezerDoorPivot = new THREE.Group();
-  pivot.position.set(-0.6, 1.09, 0.5);
+  pivot.position.set(0.6, 1.09, 0.52);
   g.add(pivot);
-  r.freezerDoor = r.box(1.18, 1.8, 0.09, cabinet, 0.6, 0, 0, pivot);
-  r.box(1.05, 1.66, 0.035, metal, 0.6, 0, 0.055, pivot);
-  r.box(0.08, 0.7, 0.08, metalDark, 1.015, 0, 0.12, pivot);
-  r.box(0.8, 0.23, 0.08, metalDark, 0.6, 0.59, 0.078, pivot);
-  r.makeLabel("−18°C", 0.6, 0.59, 0.13, 0.16, 0x83dcee, pivot);
+  for (const y of [0.38,1.8]) r.box(.07,.18,.09,metalDark,.6,y,.52,g);
+  r.freezerDoor = r.box(1.18, 1.8, 0.09, cabinet, -0.6, 0, 0, pivot);
+  r.box(1.05, 1.66, 0.035, metal, -0.6, 0, 0.055, pivot);
+  r.box(0.08, 0.7, 0.08, metalDark, -1.015, 0, 0.12, pivot);
+  r.box(0.8, 0.23, 0.08, metalDark, -0.6, 0.59, 0.078, pivot);
+  r.makeLabel("−18°C", -0.6, 0.59, 0.13, 0.16, 0x83dcee, pivot);
   r.makeLabel("CONGELADOR", 0, 2.065, 0.48, 0.16, 0xd6f5ff, g);
   r.box(0.97, 0.022, 0.03, ice, 0, 1.969, 0.49, g);
   r.markInteractable(r.freezerDoor, "freezer");

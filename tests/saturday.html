@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Prueba del sábado</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<pre id="report">Simulando turnos…</pre>
+<div hidden></div>
+<script type="module">
+import { Game } from "../js/game.js";
+const report = document.querySelector("#report");
+function check(ok, msg) { if (!ok) throw new Error(msg); }
+const noop = () => {};
+try {
+  const html = await (await fetch("../index.html")).text();
+  const source = new DOMParser().parseFromString(html, "text/html");
+  document.querySelector("div").append(source.getElementById("app"));
+  const g = Object.assign(Object.create(Game.prototype), {
+    audio: { init:noop, resume:noop, startAmbience:noop, click:noop, knock:noop, noiseBurst:noop, winChime:noop },
+    renderer: { setLookingBehind:noop, setFreezerOpen:noop, setOvenOn:noop, setCustomer:noop, update:noop },
+    orderVoice: { stop:noop }, isLookingBehind:()=>false, syncBehindControls:noop,
+    hideWarningBanner:noop, hideInfoBanner:noop, hideCustomerPanel:noop, hidePhone:noop,
+    resetPizzaOrders() { this.pizzaOrders = []; this.waitingCustomers = []; },
+    showCampaignEnding(night) { this.endingNight = night; },
+    showScreen:noop, updateClockUI:noop, updateFearUI:noop, updateStorm:noop, updateBanners:noop,
+    showInfo:noop, showWarning:noop, clearWarningEvent:noop, updatePizzaOrders:noop,
+    saveNight(night, complete) { this.night = night; this.campaignComplete = complete; },
+    die(reason) { throw new Error(reason+" a las "+this.getHourDecimal()); },
+    startPhone() { this.endPhone(); },
+    spawnCustomer() {
+      const hour = this.getDisplayHour();
+      check(this.pickCustomer(hour,this.fear,this.night).anomaly,"Visita normal");
+      if (hour === 22) this.earlyVisits++;
+      this.customerQueueTimer = this.nextCustomerDelay();
+    },
+  });
+  const saturday = document.getElementById("btn-saturday");
+  const start = document.getElementById("btn-start");
+  let started;
+  g.playEnterThenBriefing = () => { started = g.night; };
+  g.bindWeekActions();
+  g.bindJumpscareOption();
+  g.jumpscarePreference = false;
+  const toggle = document.querySelector('input[name="jumpscare"]');
+  for (let night=1; night<=5; night++) {
+    g.night = night;
+    g.updateMenuNight();
+    check(saturday.hidden && document.getElementById("btn-epilogue").hidden, "Botones secretos ocultos");
+    g.updateShiftNight();
+    g.updateLunaNote();
+    check(document.querySelector("#menu-night").textContent.startsWith(`Noche ${night} de 5`), "Menú sin spoilers");
+    check(document.querySelector("#night-status").textContent === `Noche ${night}/5`, "Turno sin spoilers");
+    check(document.querySelector(".letter-date").textContent.startsWith(`Noche ${night} de 5`), "Carta sin spoilers");
+  }
+  g.practiceShift = true;
+  g.win();
+  check(g.endingNight === undefined && g.night === 5, "La práctica desbloqueó el sábado");
+  g.practiceShift = false;
+  g.win();
+  check(g.endingNight === 5 && g.night === 6 && !g.campaignComplete, "No se desbloqueó el sábado");
+  g.updateMenuNight();
+  check(document.querySelector("#menu-night").textContent.includes("Noche 6 · Sábado"), "Revelar el sábado");
+  g.updateLunaNote();
+  check(document.querySelector(".letter-body").textContent.includes("pagos pendientes"), "Nota del sábado");
+  check(!saturday.hidden && start.textContent === "Reiniciar semana", "Acciones de sábado");
+  check(toggle.checked && toggle.disabled && !document.getElementById("scare-lock").hidden, "Bloqueo del sábado");
+  toggle.click();
+  check(g.jumpscareEnabled && toggle.checked, "Jumpscare obligatorio");
+  saturday.click();
+  check(started === 6, "Aceptar el turno");
+  let total = 0;
+  for (let run=0; run<20; run++) {
+    await g.startShift();
+    check(!g.practiceShift, "El sábado no admite práctica");
+    g.earlyVisits = 0;
+    let knocks = false, opened = false;
+    // Respuesta ideal a los equipos. Aislar el desgaste ambiental del tiempo de atención.
+    for (let i=0; g.playing && i<5400; i++) {
+      g.update(.05);
+      if (!g.playing) break;
+      const hour = g.getDisplayHour();
+      check(g.isWitchingHour() === (hour !== 22), "Horario crítico");
+      if (hour === 22) {
+        knocks ||= g.freezerKnock;
+        opened ||= g.freezerOpen;
+        check(g.ovenOn && !g.flickerIntensity, "Fallo prematuro");
+      }
+      if (g.freezerOpen) {
+        g.freezerOpen = false;
+        g.freezerAutoPhase = null;
+        g.freezerAutoNextIn = g.nextFreezerAutoDelay();
+      }
+      if (!g.ovenOn) {
+        g.ovenOn = true;
+        g.ovenOffDeadline = 0;
+        g.ovenEventTimer = g.nextOvenDelay();
+      }
+      g.doorLocked = true;
+      g.eyesClosed = !!g.flickerIntensity;
+      if (g.fear >= 20 && !g.coffeeCooldown) {
+        const before = g.fear;
+        g.useCoffee();
+        check(g.fear === before-20 && g.coffeeCooldown === 15, "Café doble");
+        total++;
+      }
+    }
+    check(g.earlyVisits === 1 && knocks && opened, "Primera hora");
+    check(!g.playing && g.campaignComplete && g.endingNight === 6, "Victoria del sábado");
+  }
+  g.updateMenuNight();
+  check(!saturday.hidden && !document.getElementById("btn-epilogue").hidden, "Repetir el sábado y el epílogo");
+  start.click();
+  document.getElementById("reset-cancel").click();
+  check(g.night === 6 && g.campaignComplete, "Cancelar conserva la semana");
+  start.click();
+  document.getElementById("reset-confirm").click();
+  check(g.night === 1 && started === 1 && !g.campaignComplete && saturday.hidden, "Reinicio y bloqueo");
+  check(!toggle.checked && !toggle.disabled && document.getElementById("scare-lock").hidden, "Preferencia restaurada");
+  report.textContent = "Menú y reinicio correctos · 20 sábados completados · "+total+" cafés · desbloqueo y práctica correctos";
+} catch (err) {
+  report.textContent = err.stack;
+  throw err;
+}
+</script>

@@ -1,14 +1,31 @@
+import { fitDocuments } from "./documentFit.js";
 import { Game } from "./game.js";
 import { parseDevPreview } from "./devPreview.js";
 
 window.addEventListener("DOMContentLoaded", async () => {
   const preview = parseDevPreview();
+  if (preview?.kind === "ending" || preview?.kind === "postcredits") {
+    const { showEnding } = await import("./ending.js");
+    document.getElementById("screen-menu").classList.remove("active");
+    showEnding({
+      night: preview.night,
+      preview: preview.kind === "postcredits" && !preview.full,
+      onExit: () => location.replace("./"),
+    });
+    return;
+  }
+  if (preview?.kind === "pizza") {
+    const { showPizzaPreview } = await import("./devPizza.js");
+    showPizzaPreview();
+    return;
+  }
   if (preview?.kind === "jumpscare") {
     // El visor no inicia el turno, sus controles ni el audio del menú.
     const { showJumpscarePreview } = await import("./devJumpscare.js");
     showJumpscarePreview();
     return;
   }
+  fitDocuments();
   new Game(preview);
 });
 

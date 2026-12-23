@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>Prueba del periódico</title>
+<pre id="result"></pre>
+<script type="module">
+const frame = document.createElement("iframe");
+document.body.append(frame);
+const report = document.querySelector("#result");
+for (const [width,height] of [[1280,720],[1440,900],[1024,768],[820,1180],[390,844],[844,390],[782,366],[320,568],[568,320],[360,640],[667,375],[768,600],[1920,1080],[480,320]]) {
+  frame.width = width;
+  frame.height = height;
+  frame.srcdoc = `<link rel="stylesheet" href="../css/style.css">
+    <section class="ending"><dialog class="herald-reader"></dialog></section>
+    <script type="module">
+    import {heraldMarkup, bindHerald} from "../js/herald.js";
+    const reader = document.querySelector("dialog");
+    reader.innerHTML = heraldMarkup();
+    reader.querySelector("img").src = "../assets/icon-192.png";
+    const fit = bindHerald(reader, new AbortController().signal);
+    reader.showModal();
+    fit();
+    <\/script>`;
+  await new Promise(resolve => frame.onload = resolve);
+  const doc = frame.contentDocument;
+  const dialog = doc.querySelector("dialog");
+  const paper = dialog.querySelector("article");
+  const next = dialog.querySelector("nav button:last-child");
+  const seen = new Set();
+  const toolsTop = dialog.querySelector("footer").getBoundingClientRect().top;
+  let pages = 0;
+  do {
+    const bounds = paper.getBoundingClientRect();
+    const photo = paper.querySelector("img").getBoundingClientRect();
+    if (width > height && height <= 520 && photo.width && Math.abs(photo.left + photo.right - bounds.left - bounds.right) > 2) {
+      report.textContent += "FALLO foto " + width+"×"+height+"\n";
+    }
+    const close = dialog.querySelector(".herald-close").getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > toolsTop || close.bottom > height || close.right > width ||
+      dialog.querySelector("footer").getBoundingClientRect().top !== toolsTop ||
+      paper.scrollWidth > paper.clientWidth || dialog.scrollHeight > dialog.clientHeight) {
+      report.textContent += "FALLO " + width+"×"+height+" pág "+(pages+1)+" "+bounds.top+" "+close.bottom+"\n";
+    }
+    for (const el of paper.querySelectorAll("p,h2,blockquote,figure")) {
+      if (el.getClientRects().length) seen.add(el);
+    }
+    pages++;
+    if (next.disabled || next.parentNode.hidden) break;
+    next.click();
+  } while (pages<12);
+  if (seen.size !== paper.querySelectorAll("p,h2,blockquote,figure").length) report.textContent += "FALLO contenido\n";
+  report.textContent += width+"×"+height+" · "+pages+" pág · "+frame.contentWindow.getComputedStyle(paper).fontSize+"\n";
+}
+frame.remove();
+report.textContent += "Fin";
+</script>

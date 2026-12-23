@@ -1,10 +1,5 @@
 import * as THREE from "three";
-import { texCanvas } from "../texUtils.js";
-
-// Reproducible en el visor y en cualquier turno. No consume el azar del juego.
-function seeded(seed) {
-  return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-}
+import { texCanvas, seeded, grainMap } from "../texUtils.js";
 
 const { smoothstep, lerp } = THREE.MathUtils;
 const bell = (x, y) => Math.exp(-x*x - y*y);
@@ -71,18 +66,6 @@ function patina() {
   return texture;
 }
 
-function grainMap() {
-  const random = seeded(87);
-  const data = Uint8Array.from({length: 128*128}, () => random()*256);
-  const map = new THREE.DataTexture(data, 128, 128, THREE.RedFormat);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.generateMipmaps = true;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.magFilter = THREE.LinearFilter;
-  map.needsUpdate = true;
-  return map;
-}
-
 // La luz de luna y la sombra de las cavidades no dependen de las luces del local.
 function material(uniforms, vertexShader, fragmentShader, transparent = false) {
   return new THREE.ShaderMaterial({
@@ -107,6 +90,7 @@ function geometry(points, indices, attrs, normals = true) {
 // gradualmente y la dentadura inferior gira como una pieza rígida.
 const hinge = `
   uniform float opening;
+  uniform float gape;
   attribute float lower;
   varying vec3 n;
   vec4 place() {
@@ -116,7 +100,11 @@ const hinge = `
     vec2 pivot = vec2(-0.08, -0.25);
     p.yz = rotation * (p.yz - pivot) + pivot;
     p.y -= .14*a + .4*min(a,0.);
+    // Ensanchar las comisuras y los dientes juntos cuando rodean la cámara.
+    float stretch = 1. + gape * (1. - smoothstep(-.14, .08, position.y));
+    p.x *= stretch;
     vec3 norm = normal;
+    norm.x /= stretch;
     norm.yz = rotation * norm.yz;
     n = normalMatrix * norm;
     return projectionMatrix * modelViewMatrix * vec4(p, 1.);
@@ -184,6 +172,7 @@ function face(uniforms) {
     uniform sampler2D cracks;
     uniform sampler2D grain;
     uniform float gleam;
+    uniform float bite;
     float noiseAt(vec2 p) { return texture2D(grain, p).r - .5; }
     void main() {
       vec2 p = skin;
@@ -214,7 +203,7 @@ function face(uniforms) {
       iris += glint*vec3(.73,.85,.87);
       iris += vec3(.26,.33,.36)*exp(-abs(eye-.032)*310.);
       c += iris * gleam;
-      gl_FragColor = vec4(c,1.);
+      gl_FragColor = vec4(c * (1.-smoothstep(.32,.93,bite)),1.);
     }`);
   return new THREE.Mesh(geo, mat);
 }
@@ -264,11 +253,12 @@ function teeth(uniforms) {
       gl_Position = place();
     }`, `
     varying vec3 n;
+    uniform float bite;
     varying float shade;
     void main() {
       float light = max(0., dot(normalize(n) * (gl_FrontFacing ? 1. : -1.), vec3(-.48,.57,.66)));
       vec3 bone = mix(vec3(.133,.118,.12), vec3(.74,.71,.61),light);
-      gl_FragColor = vec4(bone * shade, 1.);
+      gl_FragColor = vec4(bone * shade * (1.-smoothstep(.89,1.,bite)), 1.);
     }`);
   return new THREE.Mesh(geo, mat);
 }
@@ -284,6 +274,7 @@ function shroud(uniforms) {
     varying vec2 pos;
     uniform float drift;
     uniform sampler2D grain;
+    uniform float bite;
     void main() {
       vec2 p = pos;
       vec2 flow = vec2(p.x * .049, p.y * .022 - drift * .012);
@@ -300,7 +291,7 @@ function shroud(uniforms) {
       float alpha = mix(glow*(.63+.46*cloud+.4*wisp),1.,hood)*fade;
       vec3 color = mix(vec3(.23,.39,.47),vec3(.008,.013,.024),hood);
       color += vec3(.08,.15,.18)*smoothstep(.62,1.,d)*hood*(.5+wisp);
-      gl_FragColor = vec4(color,alpha);
+      gl_FragColor = vec4(color,alpha*(1.-smoothstep(.0,.75,bite)));
     }`, true);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6, 5.8), mat);
   mesh.position.z = -0.39;
@@ -359,17 +350,20 @@ function strands(uniforms) {
   const mat = material(uniforms, `
     attribute vec4 flow;
     uniform float drift;
+    uniform float gape;
     varying vec4 hair;
     void main() {
       hair = flow;
       vec3 p = position;
       float t = flow.y;
       p.x += t*t*.15*sin(drift*4.+flow.z+7.*t);
+      p.x *= 1. + gape;
       p.z += t*t*.12*sin(drift*3.2+flow.z*2.);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.);
     }`, `
     varying vec4 hair;
     uniform sampler2D grain;
+    uniform float bite;
     void main() {
       float t = hair.y;
       float fiber = texture2D(grain, vec2(hair.x*.19 + hair.z, t*.028)).r;
@@ -377,7 +371,7 @@ function strands(uniforms) {
       float light = .5+.5*cos(hair.z+11.*t);
       vec3 c = vec3(.009,.014,.024) + vec3(.14,.22,.26)*fiber*light*(.29+edge);
       float alpha = (1.-smoothstep(.62,1.,abs(hair.x)))*(1.-smoothstep(.62,.99,t));
-      gl_FragColor = vec4(c,alpha*(.59+.41*fiber));
+      gl_FragColor = vec4(c,alpha*(.59+.41*fiber)*(1.-smoothstep(.0,.75,bite)));
     }`, true);
   const mesh = new THREE.Mesh(geo,mat);
   mesh.renderOrder = 2;
@@ -387,6 +381,8 @@ function strands(uniforms) {
 export function buildSpecter(group) {
   const uniforms = {
     opening: { value: 0 },
+    bite: { value: 0 },
+    gape: { value: 0 },
     gleam: { value: 1 },
     drift: { value: 0 },
     grain: { value: grainMap() },

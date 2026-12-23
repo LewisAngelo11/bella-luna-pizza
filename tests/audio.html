@@ -2,12 +2,15 @@
 <html lang="es">
 <meta charset="utf-8">
 <title>Prueba de audio · Bella Luna</title>
-<h1>Grito del espectro</h1>
+<h1>Saludos, ambiente y grito del espectro</h1>
 <p>Prueba sin salida a los altavoces.</p>
 <pre id="report"></pre>
 <script type="module">
+  import { prepareCoffee, syncCoffeeSound, COFFEE_SECONDS, sipDuration } from "../js/coffee.js";
   import { AudioEngine } from "../js/audio.js";
-  import { FIRST_CRY, RECOIL, SECOND_CRY, JUMPSCARE_DURATION, JUMPSCARE_AUDIO_DURATION } from "../js/jumpscareTiming.js";
+  import { OrderVoice, greetings } from "../js/orderVoice.js";
+  import { CUSTOMERS } from "../js/rules.js";
+  import { FIRST_CRY, RECOIL, SECOND_CRY, SCREAM_DURATION, JUMPSCARE_DURATION, JUMPSCARE_AUDIO_DURATION } from "../js/jumpscareTiming.js";
 
   const report = document.querySelector("#report");
   function check(condition, label) {
@@ -39,9 +42,11 @@
       return Math.sqrt(power / (2*n));
     }
     check(Math.min(rms(FIRST_CRY), rms(SECOND_CRY)) > rms(RECOIL), "Ataques desincronizados");
-    const tail = rms(JUMPSCARE_DURATION + .2);
-    const fading = rms(JUMPSCARE_DURATION + .8);
-    check(tail > .008 && tail < rms(1.5), "Reverberación después de la animación");
+    check(rms(JUMPSCARE_DURATION + .4) > .025 && rms(SCREAM_DURATION - .4) > .012,
+      "Grito incompleto sobre la derrota");
+    const tail = rms(SCREAM_DURATION + .2);
+    const fading = rms(SCREAM_DURATION + .8);
+    check(tail > .002 && tail < rms(SCREAM_DURATION - .4), "Reverberación después de la animación");
     check(fading > .001 && fading < tail && rms(JUMPSCARE_AUDIO_DURATION - .05) < .001,
       "Desvanecimiento del eco");
     report.textContent += rate + " Hz · inicio en " + offset + " s · pico " +
@@ -49,6 +54,113 @@
   }
 
   try {
+    async function paperPeak(volume) {
+      const ctx = new OfflineAudioContext(1, 22050, 44100);
+      const audio = new AudioEngine();
+      await audio.init(ctx);
+      audio.paperFlip(volume);
+      const sound = await ctx.startRendering();
+      return sound.getChannelData(0).reduce((peak, x) => Math.max(peak, Math.abs(x)), 0);
+    }
+    const flutter = await paperPeak(.25);
+    const turn = await paperPeak();
+    check(flutter > 0 && flutter < turn && turn < 1, "Volumen del periódico incorrecto");
+    report.textContent += "Papel en vuelo y al hojear · OK\n";
+    for (const {id} of CUSTOMERS) for (const phrase of greetings) {
+      const engine = new AudioEngine();
+      await engine.init(new OfflineAudioContext(1, 48000, 24000));
+      engine.resume = () => {};
+      const voice = new OrderVoice(engine);
+      voice.pick = () => phrase;
+      const speech = {};
+      await voice.play(id,speech);
+      check(speech.greeting?.curve.some(v => v > .5), "Movimiento de boca " + id);
+      const { curve, rounding } = speech.greeting;
+      check(curve.length === rounding.length && rounding.every(Number.isFinite), "Labios " + id + phrase);
+      check(curve[0] === 0 && curve.at(-1) === 0, "Reposo " + id + phrase);
+      if (phrase === "hey") {
+        const mid = curve.slice(Math.floor(curve.length*.32), Math.ceil(curve.length*.58));
+        check(Math.min(...mid) < .24, "Pausa entre Hey y there " + id);
+      }
+      const data = (await engine.ctx.startRendering()).getChannelData(0);
+      const peak = data.reduce((max,x) => Math.max(max,Math.abs(x)),0);
+      check(peak > .08 && peak < .3 && data.slice(30000).every(x => x === 0), "Saludo " + id + phrase);
+    }
+    report.textContent += CUSTOMERS.length*greetings.length + " saludos · reproducción y movimiento de labios correctos\n";
+
+    const weather = new AudioEngine();
+    const rate = 24000;
+    weather.setMenuWeather(true);
+    await weather.init(new OfflineAudioContext(2, 24 * rate, rate));
+    const loading = weather.startAmbience();
+    weather.stopAmbient();
+    await loading;
+    check(weather.weather.size === 0, "Cancelación durante la carga del ambiente");
+    await weather.startAmbience();
+    const sources = [...weather.weather.values()];
+    await weather.startAmbience();
+    check(sources.length === 2 && sources.every(s => s.loop && s.buffer.numberOfChannels === 2 &&
+      [...weather.weather.values()].includes(s)), "Dos pistas estéreo sin duplicados");
+    weather.setMenuWeather(false, 8);
+    const field = await weather.ctx.startRendering();
+    const samples = field.getChannelData(0);
+    function level(start, seconds) {
+      const block = samples.subarray(start*rate, (start+seconds)*rate);
+      return Math.sqrt(block.reduce((sum,x) => sum+x*x,0) / block.length);
+    }
+    const menu = level(3,5);
+    const bed = level(11,12);
+    check(menu > .007 && menu > bed*2, "Contraste entre menú e interior");
+    report.textContent += "Menú · " + (20*Math.log10(menu)).toFixed(1) + " dBFS RMS\n";
+    check(level(0,.2) < menu*.25 && bed > .002 && bed < .012, "Nivel y entrada del ambiente");
+    check(level(17,.25) > .001 && level(23,.25) > .001, "Continuidad de la lluvia y el viento");
+    report.textContent += "Lluvia y viento · " + (20*Math.log10(bed)).toFixed(1) + " dBFS RMS · correcto\n";
+    const register = new AudioEngine();
+    await register.init(new OfflineAudioContext(1, rate*1.2, rate));
+    register.cashRegister();
+    const payment = (await register.ctx.startRendering()).getChannelData(0);
+    check(payment.slice(0,rate*.2).some(x => Math.abs(x) > .02) &&
+      payment.slice(rate*.92,rate*.98).some(x => Math.abs(x) > .02) &&
+      payment.slice(rate*1.06).every(x => x === 0), "Caja registradora");
+    report.textContent += "Cobro de caja correcto\n";
+    const coffee = new AudioEngine();
+    await coffee.init(new OfflineAudioContext(1, 10*rate, rate));
+    await prepareCoffee(coffee);
+    check(coffee.coffeeBuffers.pour.duration >= COFFEE_SECONDS - sipDuration, "Duración del espresso");
+    check(coffee.coffeeBuffers.sip, "Carga del sorbo real");
+    syncCoffeeSound(coffee, COFFEE_SECONDS);
+    const pour = coffee.ctx.suspend(sipDuration);
+    const stop = coffee.ctx.suspend(9);
+    const recording = coffee.ctx.startRendering();
+    await pour;
+    syncCoffeeSound(coffee, COFFEE_SECONDS-sipDuration);
+    await coffee.ctx.resume();
+    await stop;
+    syncCoffeeSound(coffee, 0);
+    await coffee.ctx.resume();
+    const cup = (await recording).getChannelData(0);
+    function rms(from, to) {
+      const part = cup.slice(from*rate,to*rate);
+      return Math.sqrt(part.reduce((s,v)=>s+v*v,0)/part.length);
+    }
+    check(!rms(0,.7) && rms(.9,1.4)>bed && !rms(9.2,10), "Sorbo y parada del café");
+    check(rms(3,5)>bed*.55 && rms(8.5,8.9)>bed*.55, "Chorro continuo");
+    report.textContent += "Café · sorbo y chorro en dBFS " + [.9,3].map(t=>(20*Math.log10(rms(t,t+.5))).toFixed(1)).join(" / ") + "\n";
+    const storm = new AudioEngine();
+    await storm.init(new OfflineAudioContext(1, rate*6, rate));
+    storm.thunder(1);
+    const roll = (await storm.ctx.startRendering()).getChannelData(0);
+    const peakThunder = roll.reduce((max,x) => Math.max(max,Math.abs(x)),0);
+    check(peakThunder > .015 && peakThunder < .3 && roll.slice(rate*5).every(x => x === 0), "Trueno y cola");
+    report.textContent += "Trueno · pico " + (20*Math.log10(peakThunder)).toFixed(1) + " dBFS\n";
+    const cue = new AudioEngine();
+    await cue.init(new OfflineAudioContext(1, rate*.02, rate));
+    cue.knock();
+    const hit = (await cue.ctx.startRendering()).getChannelData(0);
+    const impact = Math.sqrt(hit.reduce((sum,x) => sum+x*x,0) / hit.length);
+    check(impact > bed, "Golpe del congelador por debajo del ambiente");
+    report.textContent += "Ataque del golpe · +" + (20*Math.log10(impact/bed)).toFixed(1) + " dB sobre el ambiente medio\n";
+
     const muted = new AudioEngine();
     await muted.init(new OfflineAudioContext(2, 4800, 48000));
     const pending = AudioEngine.prepareJumpscare();

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { glow, texCanvas } from "../texUtils.js";
-import { noise } from "../weather.js";
+import { grain, noise } from "../weather.js";
 
 // El ruido se prepara una vez. Dos lecturas de textura por píxel de la boca
 // del horno forman las llamas sin recalcular un canvas en cada cuadro.
@@ -47,17 +47,59 @@ function fire() {
 
 export function buildOven(r) {
   const g = r.ovenGroup = new THREE.Group();
-  g.position.set(-2.05, 0, -4.1);
+  g.position.set(-3.05, 0, -5.45);
+  // El renderizador invierte Z al montar la sala.
+  r.mats.floor.uniforms.ovenOrigin.value.set(g.position.x, -g.position.z);
   r.root.add(g);
 
   const { metal, metalDark, oven } = r.mats;
-  const base = r.box(2.1, 1.55, 1.28, oven, 0, 0.775, 0.25, g);
+  // Cámara hueca: la solera y las paredes dejan espacio delante de las llamas.
+  const base = r.box(2.1, .38, 1.28, oven, 0, .19, .25, g);
+  for (const side of [-1,1]) {
+    const jamb = r.box(.4, 1.17, 1.28, oven, side*.85, .965, .25, g);
+    r.markInteractable(jamb, "oven");
+  }
+  r.box(1.3,.14,1.28,oven,0,1.48,.25,g);
+  // Un frente continuo une los ladrillos del arco con la cámara interior.
+  // Solo el hueco del túnel deja ver el fuego, incluso desde los lados.
+  const front = new THREE.Shape();
+  front.moveTo(-1.05, 0);
+  front.lineTo(-1.05, 1.55);
+  front.lineTo(1.05, 1.55);
+  front.lineTo(1.05, 0);
+  front.closePath();
+  const tunnel = new THREE.Path();
+  tunnel.moveTo(-.595, .38);
+  tunnel.lineTo(.595, .38);
+  tunnel.lineTo(.595, .85);
+  tunnel.absellipse(0, .85, .595, .465, 0, Math.PI);
+  tunnel.closePath();
+  front.holes.push(tunnel);
+  const facade = new THREE.Mesh(new THREE.ExtrudeGeometry(front, {
+    depth: .06, bevelEnabled: false, curveSegments: 16,
+  }), oven);
+  facade.position.z = -.45;
+  g.add(facade);
+  r.markInteractable(facade, "oven");
   const hood = r.box(2.24, 0.14, 1.45, metalDark, 0, 1.61, 0.2, g);
   const chimney = r.box(1.7, 0.4, 1.12, metal, 0, 1.86, 0.16, g);
   const vent = r.box(0.52, 1.25, 0.55, metalDark, 0, 2.67, 0.16, g);
   for (const y of [2.19, 3.01]) r.box(0.56, 0.06, 0.59, metal, 0, y, 0.16, g);
-  const cavity = r.box(1.45, 1.14, 0.12, r.mat(0x160c0a), 0, 0.895, -0.44, g);
-  const arch = r.mat(0xb06846);
+  const cavity = r.box(1.3, 1.14, .64, r.mat(0x160c0a), 0, .895, .57, g);
+  const stoneMap = texCanvas((ctx,w,h) => {
+    ctx.fillStyle = "#512f24";
+    ctx.fillRect(0,0,w,h);
+    ctx.fillStyle = "#ac7450";
+    ctx.fillRect(3,3,w-6,h-6);
+    const soot = ctx.createLinearGradient(0,0,w,0);
+    soot.addColorStop(0,"#1d1513de");
+    soot.addColorStop(.5,"#43211633");
+    soot.addColorStop(1,"#371d158f");
+    ctx.fillStyle = soot;
+    ctx.fillRect(0,0,w,h);
+    grain(ctx,w,h,52);
+  },64,64);
+  const arch = r.mat(0xffffff, { map: stoneMap });
   for (let i = 0; i <= 14; i++) {
     const a = (i / 14) * Math.PI;
     const stone = r.box(0.205, 0.156, 0.25, arch, Math.cos(a) * 0.7,
@@ -69,15 +111,20 @@ export function buildOven(r) {
   }
 
   const mouth = r.ovenMouth = new THREE.Mesh(new THREE.PlaneGeometry(1.29, 1.06), fire());
-  mouth.position.set(0, 0.885, -0.51);
+  mouth.position.set(0, .885, .24);
   mouth.rotation.y = Math.PI;
   g.add(mouth);
   r.ovenGlow = glow(g, 0xff5015, 0.5, 0, 0.87, -0.74, 3.65, 3.1);
 
   const ledge = r.box(1.76, 0.09, 0.48, metalDark, 0, 0.34, -0.68, g);
-  for (let i = 0; i < 6; i++) {
-    r.box(0.2, 0.07, 0.12, r.mat(0x301716), (i - 2.5) * 0.206, 0.41, -0.59, g).rotation.z = i * 0.032;
-  }
+  r.box(1.26,.055,1.1,r.mat(0x44251b),0,.413,-.32,g);
+  const map = r.counterPizza.material.map;
+  const pizza = r.ovenPizza = new THREE.Mesh(r.counterPizza.geometry,
+    new THREE.MeshStandardMaterial({ map, emissiveMap:map, emissive:0xff9b42, roughness:.7 }));
+  pizza.position.set(-.11,.442,-.34);
+  pizza.scale.setScalar(1.37);
+  pizza.visible = false;
+  g.add(pizza);
   const label = r.makeLabel("HORNO", 0, 1.86, -0.425, 0.22, 0xffe29e, g);
   label.rotation.y = Math.PI;
   for (const part of [base, hood, chimney, vent, cavity, ledge]) r.markInteractable(part, "oven");

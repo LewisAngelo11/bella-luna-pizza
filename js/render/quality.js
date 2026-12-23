@@ -1,4 +1,4 @@
-// Se ajusta sólo el búfer WebGL. El HUD y los rayos siempre usan píxeles CSS.
+// La escala ajusta el búfer WebGL y el detalle de la bruma. El HUD y los rayos usan píxeles CSS.
 const profiles = {
   eco:  { dpr: 1,   pixels: 786432 },
   auto: { dpr: 1.5, pixels: 2073600 },

@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { figurePart } from "../figure.js";
+import { sculptFace } from "./portrait.js";
+import { seeded } from "../texUtils.js";
 
 const sides = [-1, 1];
 const ivory = 0xece1cd;
@@ -101,65 +103,58 @@ function facialHair(face, id, hair, grinning = false) {
   if (id === "courier") oval(hair, 0, grinning ? -205 : -182, 176, 99, grinning ? 26 : 47, 31);
 }
 
-function makeFace(id, style, irisMaterial) {
-  const { skin, hair, eyes, jaw, opening, nose, mouth, smile, brow } = style;
+function makeFace(id, style, irisMaterial, material) {
+  const { hair, eyes } = style;
   const face = figurePart(), pupils = figurePart(), lips = figurePart();
-  const { profile, oval, cord } = face;
-  profile(skin, [
-    [-230, 0, 0, 92], [-217, jaw * 0.54, 96, 75],
-    [-150, jaw, 158, 34], [-49, 195, 198, 21],
-    [24, 196, 178, 14], [85, 200, 212],
-    [172, 185, 180], [230, 115, 118], [250, 0, 0],
-  ], 20);
-  const socket = new THREE.Color(skin).multiplyScalar(id === "hood" ? 0.08 : 0.37);
-  const lid = new THREE.Color(skin).multiplyScalar(0.62);
-  const elderly = id === "couple" || id === "companion";
-  const bushy = elderly || id === "apron" || id === "courier";
-  for (const s of sides) {
-    const x = eyes * s;
-    const down = id === "headphones" ? 9 : 0;
-    oval(skin, s * 194, -18, 0, 32, 59, 31);
-    oval(lid, s * 210, -15, 24, 14, 32, 8);
-    oval(socket, x, 16, 169, 66, opening + (id === "nurse" ? 26 : 17), 40);
-    oval(id === "hood" ? 0xb6aba5 : ivory, x, 19, 190, 47, opening, 29);
-    pupils.oval(0xffffff, x, 19 - down, 214, 19, opening * 0.96, 12);
-    oval(ivory, x - 6, 26 - down, 225, 4.5, 4.5, 4);
-    const lift = id === "apron" && s === -1 ? 17 : 0;
-    oval(hair, x + s * 5, 70 + lift, 189, 60, bushy ? 17 : 10, 15, s * brow);
-    if (elderly || id === "nurse" || id === "suit") {
-      cord(lid, 2.6, [[x - s * 34, -18, 211], [x, -34, 205], [x + s * 42, -22, 173]]);
-    }
-    if (id === "braids") {
-      for (let i = 0; i < 6; i++) {
-        oval(0x945138, s * (31 + i * 16), -30 + 9 * Math.sin(4 * i + s), 217 - i * 5 - i ** 2 * 0.6, 4, 4, 4);
-      }
-    }
-  }
-  oval(skin, 0, -14, 207, nose * 0.62, id === "suit" ? 76 : 57, 35, 0, -0.38);
-  oval(skin, 0, -55, 228, nose, 22, 30);
-  for (const s of sides) oval(lid, s * nose * 0.48, -65, 247, nose * 0.2, 5, 5);
-
-  lips.cord(0x542934, elderly ? 5 : 7, [
-    [-mouth, -122 + smile, 191], [-mouth / 2, -122 + smile * 0.22, 202],
-    [0, -122, 205], [mouth / 2, -122 + smile * 0.22, 202], [mouth, -122 + smile, 191],
-  ]);
+  sculptFace(face, pupils, lips, id, style);
   facialHair(lips, id, hair);
   if (id === "couple" || id === "tourist") glasses(face, eyes, id === "couple");
   headwear(face, id, style);
 
   const head = new THREE.Group();
-  const mouthMesh = lips.mesh();
-  head.add(face.mesh(), pupils.mesh(irisMaterial), mouthMesh);
+  const mouthMesh = lips.mesh(material, id === "courier");
+  head.add(face.mesh(material), pupils.mesh(irisMaterial), mouthMesh);
   let smileHair;
   if (id === "courier" || id === "apron") {
     const beard = figurePart();
     facialHair(beard, id, hair, true);
-    smileHair = beard.mesh();
+    smileHair = beard.mesh(material, id === "courier");
     smileHair.visible = false;
     head.add(smileHair);
   }
   head.scale.set(style.width, style.length, 1);
   return { head, mouth: mouthMesh, smileHair };
+}
+
+// Mechones en cintas como los del espectro, con la curva y los reflejos
+// ya pintados en la malla de la cabeza. No necesitan otra capa transparente.
+function fringe(face, id, hair) {
+  const random = seeded(285 + hair);
+  const part = id === "suit" ? -81 : id === "nurse" ? 62 : 34;
+  const root = new THREE.Color(hair);
+  const strand = new THREE.Color();
+  for (const s of sides) {
+    for (let i=0; i<14; i++) {
+      const layer = random();
+      const loose = i >= 10;
+      const width = loose ? 2+random()*2 : 5+random()*9;
+      const tip = loose ? 23+random()*100 : 111+layer*53;
+      const wave = random()*13;
+      const curve = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(part+wave,224+layer*38,174),
+        new THREE.Vector3(part+s*42,123+layer*119,282),
+        new THREE.Vector3(s*148,141+layer*52,236),
+        new THREE.Vector3(s*(167+wave),tip,loose ? 161 : 115),
+      );
+      const line = curve.getPoints(9);
+      face.surface(2,9,(u,v) => {
+        const k = Math.round((1-v)*9), p = line[k];
+        const offset = (2*u-1)*width*(.1+v);
+        strand.copy(root).multiplyScalar((.61+.66*layer)*(u === .5 ? 1.16 : .8));
+        return [p.x+offset,p.y+s*offset*.62,p.z+(u === .5 ? 3 : 0),strand];
+      });
+    }
+  }
 }
 
 function headwear(face, id, { hair, coat, trim }) {
@@ -189,8 +184,11 @@ function headwear(face, id, { hair, coat, trim }) {
     return;
   }
 
-  oval(hair, 0, 136, -43, 221, 153, 225);
-  for (const s of sides) oval(hair, s * 183, 90, 32, 34, 104, 83);
+  // La nuca ya tiene el pelo pintado. Bajo una gorra solo asoman las patillas.
+  const covered = ["courier", "braids", "tourist"].includes(id);
+  if (!covered) oval(hair, 0, 136, -43, 221, 153, 225);
+  for (const s of sides) oval(hair, s * 183, covered ? 55 : 90, 32, 34, covered ? 65 : 104, 83);
+  if (["nurse", "suit", "couple", "pearls"].includes(id)) fringe(face,id,hair);
   switch (id) {
     case "nurse":
       oval(hair, -59, 280, -42, 114, 100, 114);
@@ -207,12 +205,26 @@ function headwear(face, id, { hair, coat, trim }) {
       if (!isCourier) {
         for (const s of sides) {
           for (let i = 0; i < 7; i++) {
-            oval(hair, s * (184 + 7 * (i % 2)), 76 - 63 * i, 90 + 14 * i, 60 - 3*i, 54, 53, s * (i % 2 ? 0.42 : -0.42));
+            oval(hair, s * (174 + 7 * (i % 2)), 62 - 63 * i, 90 + 14 * i, 60 - 3*i, 54, 53, s * (i % 2 ? 0.42 : -0.42));
           }
           oval(trim, s * 185, -271, 174, 42, 15, 45);
         }
       }
-      oval(cap, 0, 177, 0, 239, 147, 242, slant);
+      // La banda abraza la nuca y sigue el ángulo de la visera.
+      face.surface(24, 1, (u,v) => {
+        const a = u * 2 * Math.PI;
+        const radius = .62 + .38*v;
+        const x = 240*Math.sin(a)*radius;
+        return [x, 132+x*slant-14*(1-v), (260*Math.cos(a)-17)*radius, cap];
+      });
+      face.surface(24, 9, (u,v) => {
+        const a = u * 2 * Math.PI;
+        const t = Math.max(0,(v-.22)/.78)*Math.PI/2;
+        const x = 240*Math.sin(a)*Math.cos(t);
+        const y = 132 + Math.min(1,v/.22)*42 + 150*Math.sin(t);
+        const z = (Math.cos(a)*260 - 17)*Math.cos(t);
+        return [x,y+x*slant,z,cap];
+      });
       oval(cap, 0, 139, 188, 233, 24, 168, slant, 0.05);
       oval(cap, 0, 320, 0, 23, 13, 23);
       oval(ivory, 0, 212, 232, 45, 46, 9);
@@ -223,10 +235,11 @@ function headwear(face, id, { hair, coat, trim }) {
     case "headphones":
       for (let i = -4; i <= 4; i++) {
         oval(hair, i * 46, 159 - i*i*2 + 19*Math.sin(i*4), 158 - 6*i*i, 56, 64, 66);
-        oval(hair, i * 46, 252 - i*i*4, 74, 68, 62 + 10*Math.cos(i*5), 86);
+        oval(hair, i * 43, 241 - i*i*4, 95, 62, 58 + 8*Math.cos(i*5), 69);
       }
-      cord(0x343547, 18, [[-238,5,0], [-211,190,0], [-132,292,0], [0,329,0],
-        [132,292,0], [211,190,0], [238,5,0]]);
+      oval(hair, 0, 195, -15, 198, 118, 176);
+      cord(0x343547, 18, [[-245,5,0], [-234,190,0], [-149,292,0], [0,323,0],
+        [149,292,0], [234,190,0], [245,5,0]]);
       for (const s of sides) {
         oval(ink, s*211, -9, 18, 56, 102, 93);
         oval(0x5886a9, s*248, -8, 20, 48, 84, 93);
@@ -257,36 +270,47 @@ function headwear(face, id, { hair, coat, trim }) {
       for (const s of sides) oval(0x999298, s*187, 82, 92, 21, 79, 33, s*0.15);
       break;
     case "tourist":
-      oval(trim, 0, 201, 4, 229, 155, 232);
+      oval(trim, 0, 201, -15, 229, 155, 255);
       oval(0x634132, 0, 183, 0, 235, 54, 244);
       oval(trim, 0, 144, 25, 312, 35, 314, -0.045);
       break;
   }
 }
 
-function makeBody(id, { skin, coat, trim, build }) {
+function makeBody(id, { skin, coat, trim, build, height }, material, walking, person) {
   const body = figurePart();
   const { profile, oval, block, cord } = body;
+  const softTaper = ["nurse", "couple", "braids", "pearls"].includes(id);
   profile(coat, [
-    [650, 270, 160], [1200, 290, 180], [1370, 330, 160],
-    [1430, 270, 130], [1480, 105, 120], [1490, 0, 0],
+    [650, 0, 0], [650, softTaper ? 256 : 222, 154],
+    [930, softTaper ? 235 : 204, 158],
+    [1180, softTaper ? 264 : 270, 180],
+    [1360, softTaper ? 291 : 316, 160],
+    [1430, 246, 130], [1480, 105, 120], [1490, 0, 0],
   ]);
   oval(skin, 0, 1510, 0, 96, 150, 95);
   oval(trim, 0, 1437, 55, 164, 56, 98);
   for (const s of sides) {
-    if (id === "tourist") {
-      oval(coat, s * 315, 1220, 0, 89, 210, 127, s * 0.05);
-    } else {
-      oval(coat, s * 315, 1110, 0, 89, 320, 127, s * 0.09);
-    }
-    block(ink, s * 125, 360, 10, 160, 720, 180);
+    if (walking === "garlic") oval(coat, s*315, 1220, 0, 89, 210, 127, s*.05);
+    if (!walking) block(ink, s * 102, 360, 0, 144, 720, 148);
   }
 
   function lapels(shirt, collar) {
-    block(shirt, 0, 1321, 153, 158, 260, 46);
+    body.surface(4,4,(u,v) => [
+      (u*2-1)*(17+91*v),1170+v*261,184-8*v,shirt,
+    ]);
     for (const s of sides) {
-      block(collar, s*104, 1310, 171, 99, 253, 34, -s*0.52);
-      block(coat, s*166, 1379, 176, 87, 137, 36, s*0.23);
+      body.surface(4,6,(u,v) => {
+        const edge = s > 0 ? u : 1-u;
+        const width = v > .75 ? 76 : 19 + 137*v;
+        return [s*(16+76*v+edge*width),1167+268*v-39*edge,
+          193+18*Math.sin(u*Math.PI)-edge*22,collar];
+      });
+      body.surface(4,2,(u,v) => {
+        const edge = s > 0 ? u : 1-u;
+        return [s*(77+edge*(128-55*v)),1341+98*v+37*edge*(1-v),
+          211-31*edge-17*v,coat];
+      });
     }
     for (let i = 0; i < 3; i++) oval(0xa88456, 0, 1180 - i*90, 179, 13, 13, 9);
   }
@@ -362,32 +386,100 @@ function makeBody(id, { skin, coat, trim, build }) {
         block(0x554135, s*220, 1245, 134, 69, 373, 59, -s*0.1);
         block(0xc5ad84, s*223, 1286, 168, 65, 41, 12);
       }
-      for (let i = -1; i <= 1; i++) {
-        const x = 111 * i;
-        block(i === 0 ? 0xe2ca94 : ivory, x, 1095, 234, 111, 242, 13, i * 0.05);
-        block(0x77a7ad, x + 11, 1099, 243, 24, 192, 5, 0.26);
-        block(0xb37957, x, 1102 + 24*i, 246, 92, 9, 4, 0.23);
-        oval(0x80995d, x - 23, 1165, 244, 20, 25, 4);
-      }
-      for (const s of sides) {
-        oval(coat, s*263, 1043, 144, 86, 164, 104, -s*0.88);
-        oval(skin, s*171, 1068, 236, 51, 74, 39);
-        oval(skin, s*143, 1097, 259, 24, 44, 21, s*0.52);
-      }
       break;
   }
-  const torso = body.mesh();
-  torso.scale.x *= build;
+  const scale = new THREE.Vector3(.001*build, .001*height/1.73, .001);
+  if (!walking) {
+    for (const { upper, forearm } of person.limbs) {
+      body.bake(upper, scale);
+      body.bake(forearm, scale);
+    }
+    if (person.map) body.bake(person.map, scale);
+    person.limbs = null;
+    person.map = null;
+  }
+  const torso = body.mesh(material);
+  torso.scale.copy(scale);
   return torso;
 }
 
-export function makeCustomerModel(id, irisMaterial) {
-  const style = looks[id];
-  const { head, mouth, smileHair } = makeFace(id, style, irisMaterial);
+function makeMap(material) {
+  const { block, oval, mesh } = figurePart();
+  for (let i = -1; i <= 1; i++) {
+    const x = 111*i;
+    block(i === 0 ? 0xe2ca94 : ivory, x, 0, 0, 111, 242, 13, i*.05);
+    block(0x77a7ad, x+11, 4, 9, 24, 192, 5, .26);
+    block(0xb37957, x, 7+24*i, 12, 92, 9, 4, .23);
+    oval(0x80995d, x-23, 70, 10, 20, 25, 4);
+  }
+  return mesh(material);
+}
+
+function makeArms(root, style, material) {
+  return sides.map(side => {
+    const sleeve = figurePart();
+    sleeve.oval(style.coat, 0, 0, 0, 88, 200, 99);
+    const upper = sleeve.mesh(material);
+    const arm = figurePart();
+    arm.oval(style.coat, 0, 0, 155, 77, 71, 213);
+    arm.oval(style.skin, 0, 0, 375, 68, 65, 76);
+    arm.oval(style.skin, -side*46, 24, 389, 31, 32, 36);
+    const forearm = arm.mesh(material);
+    root.add(upper, forearm);
+    return { side, upper, forearm };
+  });
+}
+
+const down = new THREE.Vector3(0,-1,0);
+const segment = new THREE.Vector3();
+
+export function poseArms(person, swing, support, sitting = 0) {
+  if (!person.limbs) return;
+  const { style, map } = person;
+  const { lerp } = THREE.MathUtils;
+  const shoulder = 1.35*style.height/1.73;
+  const x = .315*style.build;
+  // La superficie está a .975 m y el radio de la mano es .065 m.
+  const wristHeight = 1.04;
+  for (const { side, upper, forearm } of person.limbs) {
+    const stride = side*swing;
+    const angle = map ? -.15 + .05*stride : .34*stride;
+    const elbowY = lerp(shoulder-.31*Math.cos(angle), wristHeight+.07, support);
+    const elbowZ = lerp(-.31*Math.sin(angle), .235, support);
+    const elbowX = x + .025*(1-support);
+    segment.set(side*(elbowX-x), elbowY-shoulder, elbowZ);
+    upper.position.set(side*x, shoulder, 0).addScaledVector(segment,.5);
+    upper.scale.y = (segment.length()+.13)/400;
+    upper.quaternion.setFromUnitVectors(down, segment.normalize());
+    forearm.position.set(side*elbowX, elbowY, elbowZ);
+    const relaxed = map ? -.08 : 1.31 + .32*stride - 1.16*sitting;
+    const pitch = lerp(relaxed, Math.asin(.07/.375), support) - .29*Math.sin(Math.PI*support);
+    const innerArm = (person.id === "couple" && side === 1) || (person.id === "companion" && side === -1);
+    const yaw = map ? Math.asin((elbowX-.17)/.375) : lerp(.04, innerArm ? .43 : .23, support);
+    forearm.rotation.set(pitch, -side*yaw, 0, "YXZ");
+    if (map && side === 1) {
+      map.position.set(0, elbowY-.375*Math.sin(pitch)+.025, elbowZ+.375*Math.cos(pitch)*Math.cos(yaw));
+      map.rotation.x = -1.08*support;
+    }
+  }
+}
+
+export function makeCustomerModel(id, irisMaterial, material, walking = false) {
+  const style = { ...looks[id], build: looks[id].build * .90 };
+  const { head, mouth, smileHair } = makeFace(id, style, irisMaterial, material);
   const root = new THREE.Group();
-  const torso = makeBody(id, style);
-  torso.scale.y *= style.height / 1.73;
   head.position.y = style.height;
-  root.add(torso, head);
-  return { root, head, mouth, smileHair, style };
+  const person = { id, root, head, mouth, smileHair, style, expression: material.uniforms.expression.value };
+  if (walking !== "garlic") {
+    // Compensar el escalón de la pareja cuando se acercan a la barra.
+    person.counterOffset = id === "companion" ? .265 : .13;
+    person.limbs = makeArms(root, style, material);
+    if (id === "tourist") {
+      person.map = makeMap(material);
+      root.add(person.map);
+    }
+    poseArms(person, 0, walking ? 0 : 1);
+  }
+  root.add(makeBody(id, style, material, walking, person), head);
+  return person;
 }

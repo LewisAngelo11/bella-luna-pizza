@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { AudioEngine } from "./audio.js";
 import { pixelRatio } from "./render/quality.js";
-import { JUMPSCARE_DURATION, JUMPSCARE_AUDIO_DURATION } from "./jumpscareTiming.js";
+import { JUMPSCARE_DURATION, SCREAM_DURATION, JUMPSCARE_AUDIO_DURATION } from "./jumpscareTiming.js";
 import { poseJumpscare, restJumpscare, setupJumpscare } from "./render/entities/jumpscare.js";
 
 export function showJumpscarePreview() {
@@ -39,7 +39,6 @@ export function showJumpscarePreview() {
   scene.add(camera);
   const model = { camera };
   setupJumpscare(model);
-  model.jumpGroup.visible = true;
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.28;
@@ -61,6 +60,7 @@ export function showJumpscarePreview() {
     camera.aspect = w / h;
     camera.zoom = Math.min(1, camera.aspect * 1.15);
     camera.updateProjectionMatrix();
+    if (!model.jumpVoid.visible) restJumpscare(model);
     renderer.render(scene, camera);
   }
 
@@ -109,6 +109,7 @@ export function showJumpscarePreview() {
     time.textContent = duration().toLocaleString("es") + " s";
     progress.style.transform = "scaleX(0)";
     flash.classList.remove("on");
+    model.jumpGroup.visible = true;
     restJumpscare(model);
     renderer.render(scene, camera);
   }
@@ -122,11 +123,12 @@ export function showJumpscarePreview() {
     if (elapsed < JUMPSCARE_DURATION) {
       poseJumpscare(model, elapsed);
       renderer.render(scene, camera);
-    } else if (model.jumpVoid.visible) {
-      restJumpscare(model);
-      status.textContent = "Reverberación";
+    } else if (model.specter.drift.value < JUMPSCARE_DURATION) {
+      poseJumpscare(model, JUMPSCARE_DURATION);
+      status.textContent = "Grito y reverberación";
       renderer.render(scene, camera);
     }
+    if (elapsed >= SCREAM_DURATION && status.textContent !== "Reverberación") status.textContent = "Reverberación";
     frame = requestAnimationFrame(animate);
   }
 

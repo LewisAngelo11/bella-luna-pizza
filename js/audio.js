@@ -2,6 +2,8 @@
 import { loadScream } from "./specterScream.js";
 import { JUMPSCARE_DURATION } from "./jumpscareTiming.js";
 
+import { DRAWER_OPEN, DRAWER_CLOSED } from "./registerTiming.js";
+
 let scream;
 
 export class AudioEngine {
@@ -9,11 +11,11 @@ export class AudioEngine {
     this.ctx = null;
     this.master = null;
     this.ambientGain = null;
+    this.menuWeather = false;
     this.sfxGain = null;
     this.scareGain = null;
     this.scareSource = null;
-    this.ambientNodes = [];
-    this._nightTimer = null;
+    this.weather = new Map();
     this.enabled = false;
   }
 
@@ -26,7 +28,11 @@ export class AudioEngine {
     this.master.connect(this.ctx.destination);
 
     this.ambientGain = this.ctx.createGain();
-    this.ambientGain.gain.value = 0.95;
+    this.weatherFilter = this.ctx.createBiquadFilter();
+    this.weatherFilter.type = "lowpass";
+    this.weatherFilter.Q.value = -3;
+    this.weatherFilter.connect(this.ambientGain);
+    this.setMenuWeather(this.menuWeather, this.ctx.currentTime, true);
     this.ambientGain.connect(this.master);
 
     this.sfxGain = this.ctx.createGain();
@@ -105,26 +111,68 @@ export class AudioEngine {
     src.stop(t + dur + 0.02);
   }
 
+  cashRegister() {
+    if (!this.enabled) return;
+    const now = this._now();
+    // Pestillo, deslizamiento del cajón y campanilla metálica.
+    this.noiseBurst(.075, .34, { freq: 2350 });
+    this.noiseBurst(.31, .19, { freq: 540 });
+    for (const [delay, hz, duration, level] of [
+      [0, 175, .09, .17], [.075, 1250, .82, .18], [.075, 1262, .61, .07],
+      [.075, 3120, .29, .05], [DRAWER_OPEN, 135, .14, .13], [.21, 2030, .23, .045],
+      [DRAWER_CLOSED, 112, .13, .16], [DRAWER_CLOSED, 790, .055, .08],
+      [DRAWER_CLOSED + .014, 1860, .07, .035],
+    ]) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + delay;
+      osc.frequency.value = hz;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(level, t + .003);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
+      osc.connect(gain).connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + duration);
+    }
+    // Si el navegador bloquea el audio, la animación usa el tiempo de juego.
+    if (this.ctx.state === "running") return () => this.ctx.currentTime - now;
+  }
+
   click() {
     this.tone(880, 0.05, "square", 0.04);
   }
 
   /** Hoja de papel al pasar / abrir carta o reglamento. */
-  paperFlip() {
+  paperFlip(volume = 1) {
     if (!this.enabled) return;
-    this.noiseBurst(0.12, 0.055, {
-      freq: 2400, filter: "bandpass", Q: 0.7, color: "pink",
-    });
-    setTimeout(() => {
-      this.noiseBurst(0.18, 0.07, {
-        freq: 1600, filter: "bandpass", Q: 0.55, color: "pink",
-      });
-    }, 40);
-    setTimeout(() => {
-      this.noiseBurst(0.1, 0.035, {
-        freq: 900, filter: "highpass", Q: 0.5, color: "white",
-      });
-    }, 90);
+    const ctx = this.ctx;
+    if (!this.paperBuffer) {
+      const rate = 24000;
+      this.paperBuffer = ctx.createBuffer(1, Math.round(.36 * rate), rate);
+      const samples = this.paperBuffer.getChannelData(0);
+      let slow = 0;
+      let fast = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const t = i / rate;
+        const noise = Math.random()*2-1;
+        slow += .13*(noise-slow);
+        fast += .62*(noise-fast);
+        const lift = .24*Math.exp(-((t-.047)**2)/.00061);
+        const sweep = .5*Math.exp(-((t-.15)**2)/.0033);
+        const settle = .27*Math.exp(-((t-.254)**2)/.00021)
+          + .12*Math.exp(-((t-.29)**2)/.00017);
+        const flutter = .7+.18*Math.sin(t*263)+.1*Math.sin(t*587);
+        const fade = Math.min(1,t*125,(.36-t)*45);
+        samples[i] = (fast-slow)*(lift+sweep*flutter+settle)*fade;
+      }
+    }
+    const source = ctx.createBufferSource();
+    const level = ctx.createGain();
+    source.buffer = this.paperBuffer;
+    source.playbackRate.value = .94+Math.random()*.12;
+    level.gain.value = .68 * volume;
+    source.connect(level).connect(this.sfxGain);
+    source.start();
   }
 
   ring() {
@@ -135,10 +183,6 @@ export class AudioEngine {
   knock() {
     this.noiseBurst(0.08, 0.18, { freq: 200, filter: "lowpass" });
     this.tone(90, 0.12, "triangle", 0.12);
-  }
-
-  drip() {
-    this.tone(1200 + Math.random() * 400, 0.04, "sine", 0.025);
   }
 
   /**
@@ -272,121 +316,6 @@ export class AudioEngine {
     setTimeout(() => this.noiseBurst(0.08, 0.09, { freq: 140, filter: "lowpass" }), 640);
   }
 
-  /** Viento nocturno + capa grave (loop). Ambientación por defecto. */
-  nightWindStart() {
-    if (!this.enabled || this._wind) return;
-    const t = this._now();
-    const buf = this._noiseBuffer(4, "brown");
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = 380;
-    filter.Q.value = 0.7;
-
-    const g = this.ctx.createGain();
-    g.gain.value = 0.14;
-
-    // LFO que mueve el filtro (ráfagas)
-    const lfo = this.ctx.createOscillator();
-    const lfoGain = this.ctx.createGain();
-    lfo.type = "sine";
-    lfo.frequency.value = 0.07;
-    lfoGain.gain.value = 220;
-    lfo.connect(lfoGain);
-    lfoGain.connect(filter.frequency);
-
-    // Capa de aullido lejano (oscilador muy grave)
-    const moan = this.ctx.createOscillator();
-    const moanG = this.ctx.createGain();
-    const moanF = this.ctx.createBiquadFilter();
-    moan.type = "sine";
-    moan.frequency.value = 48;
-    moanF.type = "lowpass";
-    moanF.frequency.value = 90;
-    moanG.gain.value = 0.032;
-    const moanLfo = this.ctx.createOscillator();
-    const moanLfoG = this.ctx.createGain();
-    moanLfo.frequency.value = 0.04;
-    moanLfoG.gain.value = 12;
-    moanLfo.connect(moanLfoG);
-    moanLfoG.connect(moan.frequency);
-
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(this.ambientGain || this.master);
-    moan.connect(moanF);
-    moanF.connect(moanG);
-    moanG.connect(this.ambientGain || this.master);
-
-    src.start(t);
-    lfo.start(t);
-    moan.start(t);
-    moanLfo.start(t);
-
-    this._wind = { src, lfo, moan, moanLfo, g };
-    this.ambientNodes.push(src, lfo, moan, moanLfo);
-    this._scheduleNightSounds();
-  }
-
-  /** Eventos sueltos de noche: grillos, búho, crujidos. */
-  _scheduleNightSounds() {
-    if (!this.enabled) return;
-    const schedule = () => {
-      if (!this.enabled || !this._wind) return;
-      const roll = Math.random();
-      if (roll < 0.35) this._crickets();
-      else if (roll < 0.55) this._owl();
-      else if (roll < 0.75) this._creak();
-      else if (roll < 0.9) this._distantBark();
-      else this._windGust();
-      const wait = 2800 + Math.random() * 6500;
-      this._nightTimer = setTimeout(schedule, wait);
-    };
-    this._nightTimer = setTimeout(schedule, 1500 + Math.random() * 2000);
-  }
-
-  _crickets() {
-    const n = 3 + Math.floor(Math.random() * 5);
-    for (let i = 0; i < n; i++) {
-      setTimeout(() => {
-        this.tone(4200 + Math.random() * 900, 0.035, "square", 0.012, Math.random() * 40, this.ambientGain);
-      }, i * (55 + Math.random() * 40));
-    }
-  }
-
-  _owl() {
-    this.tone(420, 0.22, "sine", 0.035, 0, this.ambientGain);
-    setTimeout(() => this.tone(310, 0.28, "sine", 0.03, -10, this.ambientGain), 260);
-  }
-
-  _creak() {
-    this.noiseBurst(0.4, 0.06, {
-      freq: 280 + Math.random() * 200,
-      filter: "bandpass",
-      Q: 4,
-      color: "pink",
-      dest: this.ambientGain,
-    });
-    this.tone(90 + Math.random() * 40, 0.35, "sawtooth", 0.02, -30, this.ambientGain);
-  }
-
-  _distantBark() {
-    this.tone(160, 0.15, "triangle", 0.04, 0, this.ambientGain);
-    setTimeout(() => this.tone(130, 0.2, "triangle", 0.03, -15, this.ambientGain), 140);
-  }
-
-  _windGust() {
-    this.noiseBurst(1.2, 0.09, {
-      freq: 500,
-      filter: "lowpass",
-      color: "brown",
-      dest: this.ambientGain,
-    });
-  }
-
   // Compartir la carga entre partida y visor. Si falla, reintentar al reproducir.
   static prepareJumpscare() {
     return scream ??= loadScream().catch(error => {
@@ -432,20 +361,89 @@ export class AudioEngine {
     });
   }
 
-  /** Arranca la ambientación de turno (viento / noche). */
+  // Las ventanas amortiguan los agudos de la lluvia dentro del local.
+  setMenuWeather(onMenu, at = this.ctx?.currentTime, immediate = false) {
+    this.menuWeather = onMenu;
+    if (!this.ambientGain) return;
+    const volume = onMenu ? 1.45 : 0.65;
+    const cutoff = onMenu ? 18000 : 2100;
+    if (immediate) {
+      this.ambientGain.gain.value = volume;
+      this.weatherFilter.frequency.value = cutoff;
+    } else {
+      this.ambientGain.gain.setTargetAtTime(volume, at, 0.4);
+      this.weatherFilter.frequency.setTargetAtTime(cutoff, at, 0.32);
+    }
+  }
+
+  thunder(strength) {
+    if (!this.enabled) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    this.rumble ??= this._noiseBuffer(5, "brown");
+    // Frente del trueno y ecos más graves que llegan desde distintas distancias.
+    for (let i = 0; i < 4; i++) {
+      const source = ctx.createBufferSource();
+      source.buffer = this.rumble;
+      source.playbackRate.value = .76 + Math.random() * .28;
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      const t = now + i * (.38 + Math.random() * .18);
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(i ? 160 : 220 + 550 * strength, t);
+      filter.frequency.exponentialRampToValueAtTime(78, t + 1.6);
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(.64 * strength / (1 + .48*i), t + (i ? .23 : .045));
+      gain.gain.exponentialRampToValueAtTime(.0001, t + 2.8);
+      source.connect(filter).connect(gain).connect(this.ambientGain);
+      source.start(t, Math.random());
+      source.stop(t + 2.85);
+    }
+  }
+
+  // Dos bucles independientes de 17 y 23 s. Las entradas repetidas desde el
+  // menú y el turno comparten tanto las cargas pendientes como las pistas.
   startAmbience() {
-    this.nightWindStart();
+    if (!this.enabled) return;
+    return Promise.all([
+      this._weatherLayer("rain", 0.13, 1.3),
+      this._weatherLayer("wind", 0.15, 2.5),
+    ]);
+  }
+
+  async _weatherLayer(name, level, fade) {
+    if (this.weather.has(name)) return;
+    const source = this.ctx.createBufferSource();
+    this.weather.set(name, source);
+    try {
+      const url = new URL(`../assets/audio/${name}.mp3`, import.meta.url);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(String(response.status));
+      const buffer = await this.ctx.decodeAudioData(await response.arrayBuffer());
+      if (this.weather.get(name) !== source) return;
+      if (!this.enabled || this.ctx.state === "closed") {
+        this.weather.delete(name);
+        return;
+      }
+      const gain = this.ctx.createGain();
+      const now = this._now();
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(level, now + fade);
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(gain);
+      gain.connect(this.weatherFilter);
+      source.start(now);
+    } catch (error) {
+      if (this.weather.get(name) === source) this.weather.delete(name);
+      console.warn("No se pudo cargar el ambiente", name, error);
+    }
   }
 
   stopAmbient() {
-    if (this._nightTimer) {
-      clearTimeout(this._nightTimer);
-      this._nightTimer = null;
+    for (const source of this.weather.values()) {
+      if (source.buffer) source.stop();
     }
-    this.ambientNodes.forEach((n) => {
-      try { n.stop(); } catch (_) {}
-    });
-    this.ambientNodes = [];
-    this._wind = null;
+    this.weather.clear();
   }
 }

@@ -110,35 +110,50 @@ export const CUSTOMERS = [
 ];
 
 // El mismo menú se usa con y sin pistas visuales para no delatarlas.
-const pizzaOrders = [
-  "«Una margarita mediana y un vaso de agua, por favor.»",
-  "«Solo una porción de pepperoni. Tengo un poco de prisa.»",
-  "«Una cuatro quesos… sin orégano, porfa.»",
-  "«Dos calzones y lo que les quede de pan.»",
-  "«Una napolitana para llevar, por favor.»",
-  "«¿Me preparas una grande de champiñones?»",
-  "«Dos porciones de queso, bien calientes.»",
-  "«Una familiar de pepperoni y aceitunas, por favor.»",
-  "«Una marinara con un poquito más de albahaca.»",
-  "«¿Me das una de jamón? Voy de paso.»",
-  "«Una diavola. Que pique de verdad.»",
-  "«¿Puede ser mitad margarita y mitad pepperoni?»",
-  "«Una de cebolla y aceitunas negras, con la masa fina.»",
-  "«Una grande de salchicha italiana. Sin pimientos.»",
-  "«¿Te queda de espinaca con ricota? Una pequeña.»",
-  "«Una de tomate y mozzarella, con el borde bien tostado.»",
-  "«Dos porciones de funghi en cajas separadas.»",
-  "«Una de jamón y champiñones. ¿Le pones extra de queso?»",
+// Cada fila guarda el diálogo, la receta visual y el total del pedido.
+export const pizzaRecipes = [
+  ["«Una margarita mediana y un vaso de agua, por favor.»", "basil mozzarella", 95],
+  ["«Solo una porción de pepperoni. Tengo un poco de prisa.»", "pepperoni", 30],
+  ["«Una cuatro quesos… sin orégano, porfa.»", "cheese mozzarella ricotta", 125],
+  ["«Dos calzones y lo que les quede de pan.»", "calzone", 205],
+  ["«Una napolitana para llevar, por favor.»", "tomato mozzarella basil", 105],
+  ["«¿Me preparas una grande de champiñones?»", "mushroom", 115],
+  ["«Dos porciones de queso, bien calientes.»", "cheese", 50],
+  ["«Una familiar de pepperoni y aceitunas, por favor.»", "pepperoni olive", 155],
+  ["«Una marinara con un poquito más de albahaca.»", "sauce basil", 90],
+  ["«¿Me das una de jamón? Voy de paso.»", "ham", 110],
+  ["«Una diavola. Que pique de verdad.»", "pepperoni chili", 130],
+  ["«¿Puede ser mitad margarita y mitad pepperoni?»", "basil mozzarella|pepperoni", 105],
+  ["«Una de cebolla y aceitunas negras, con la masa fina.»", "onion olive", 110],
+  ["«Una grande de salchicha italiana. Sin pimientos.»", "sausage", 135],
+  ["«¿Te queda de espinaca con ricota? Una pequeña.»", "spinach ricotta", 90],
+  ["«Una de tomate y mozzarella, con el borde bien tostado.»", "tomato mozzarella", 100],
+  ["«Dos porciones de funghi en cajas separadas.»", "mushroom", 60],
+  ["«Una de jamón y champiñones. ¿Le pones extra de queso?»", "ham mushroom cheese", 145],
 ];
 
-const pineappleOrders = [
-  "«Hawaiana grande, por favor. Con mucha piña.»",
-  "«¿Me haces una de jamón con piña para llevar?»",
-  "«Dos porciones de queso con piña, por favor.»",
-  "«Una mediana de tocino y piña. Bien dorada.»",
-  "«Una familiar, mitad pepperoni y mitad piña.»",
-  "«Quiero una pizza de piña y jalapeños. ¿Se puede?»",
+export const pineappleRecipes = [
+  ["«Hawaiana grande, por favor. Con mucha piña.»", "ham pineapple pineapple", 145],
+  ["«¿Me haces una de jamón con piña para llevar?»", "ham pineapple", 125],
+  ["«Dos porciones de queso con piña, por favor.»", "cheese pineapple", 60],
+  ["«Una mediana de tocino y piña. Bien dorada.»", "bacon pineapple", 130],
+  ["«Una familiar, mitad pepperoni y mitad piña.»", "pepperoni|pineapple", 155],
+  ["«Quiero una pizza de piña y jalapeños. ¿Se puede?»", "pineapple jalapeno", 120],
 ];
+
+const recipesByOrder = new Map([...pizzaRecipes, ...pineappleRecipes].map(
+  ([order, recipe, price]) => [order, { recipe, price }]
+));
+const pizzaOrders = pizzaRecipes.map(([order]) => order);
+const pineappleOrders = pineappleRecipes.map(([order]) => order);
+
+export function pizzaRecipe(order) {
+  return recipesByOrder.get(order)?.recipe ?? "mozzarella";
+}
+
+export function orderPrice(order) {
+  return recipesByOrder.get(order)?.price ?? 0;
+}
 
 // Cada turno y la vista previa tienen su propio historial. El diálogo del
 // gerente no es un pedido de comida y nunca participa en el sorteo.
@@ -236,6 +251,23 @@ export function customerVisit(person, event = null, pickOrder = createOrderPicke
   };
 }
 
+export function readCampaign(progress) {
+  // "complete" era la victoria del viernes antes de añadir el sábado.
+  const complete = progress === "complete-6";
+  const saved = complete || progress === "complete" ? 6 : Number(progress);
+  const night = Number.isInteger(saved) && saved >= 1 && saved <= 6 ? saved : 1;
+  return { night, complete };
+}
+
+export function nightPressure(night) {
+  return [0, .16, .48, 1, 1][night - 1] ?? 1;
+}
+
+export function witchingHour(night, hour) {
+  if (night === 6) return hour === 23 || (hour >= 0 && hour < 6);
+  return night === 5 ? hour >= 2 && hour < 5 : night === 4 && hour === 3;
+}
+
 // Al repetir una anomalía libre cambia su portador, aunque entre medias
 // hayan pasado varios clientes normales. Los diálogos exclusivos son fijos.
 export function createCustomerPicker(random = Math.random) {
@@ -244,11 +276,11 @@ export function createCustomerPicker(random = Math.random) {
   let lastFace, lastEvent;
   const pick = list => list[Math.floor(random() * list.length)];
 
-  return (hour, fear) => {
+  return (hour, fear, night = 4) => {
     const pastMidnight = hour >= 0 && hour < 6;
     const chance = 0.3 + (pastMidnight || hour >= 23 ? 0.28 : 0) + fear * 0.002;
     let event = null;
-    if (hour !== 22 && (hour === 3 || random() < chance)) {
+    if (night === 6 || (hour !== 22 && (witchingHour(night, hour) || random() < chance * nightPressure(night)))) {
       const eligible = ANOMALIES.filter(a =>
         (!a.onlyCustomer || a.onlyCustomer !== lastFace) &&
         allowedAtHour(a, hour)

@@ -62,3 +62,24 @@ export function glow(parent, color, opacity, x, y, z, width, height = width) {
   parent.add(sprite);
   return sprite;
 }
+
+// Reproducible en el visor y en cualquier turno. No consume el azar del juego.
+export function seeded(seed) {
+  return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+// Una sola textura de un canal para el espectro, el local y las visitas.
+let filmGrain;
+export function grainMap() {
+  if (filmGrain) return filmGrain;
+  const random = seeded(87);
+  const data = Uint8Array.from({length: 128*128}, () => random()*256);
+  const map = new THREE.DataTexture(data, 128, 128, THREE.RedFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  filmGrain = map;
+  return map;
+}

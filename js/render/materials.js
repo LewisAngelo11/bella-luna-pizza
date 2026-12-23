@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { texCanvas, bumpFromColor } from "./texUtils.js";
+import { roomSurfaces } from "./roomSurface.js";
+import { grain } from "./weather.js";
 
 export function buildMaterials(r) {
     const woodMap = texCanvas((ctx, w, h) => {
@@ -54,7 +56,6 @@ export function buildMaterials(r) {
         ctx.fill();
       }
     }, 256, 256);
-    plasterMap.repeat.set(3.5, 2.2);
 
     const tileMap = texCanvas((ctx, w, h) => {
       const n = 4;
@@ -82,7 +83,6 @@ export function buildMaterials(r) {
         }
       }
     }, 256, 256);
-    tileMap.repeat.set(9, 12);
 
     const metalMap = texCanvas((ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, w, h);
@@ -99,6 +99,20 @@ export function buildMaterials(r) {
       for (let i = 0; i < 80; i++) {
         ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`;
         ctx.fillRect(Math.random() * w, Math.random() * h, 1, 6 + Math.random() * 10);
+      }
+      grain(ctx, w, h, 23);
+      // Arañazos finos y cercos de tazas sobre el acero cepillado.
+      for (let i = 0; i < 92; i++) {
+        const x = Math.random()*w, y = Math.random()*h;
+        ctx.strokeStyle = i%2 ? "#13192336" : "#fff7e42f";
+        ctx.lineWidth = .62;
+        ctx.beginPath();
+        if (i < 7) ctx.arc(x,y,13+i,0,4+i*.34);
+        else {
+          ctx.moveTo(x,y);
+          ctx.lineTo(x+Math.random()*43,y+Math.random()*38-19);
+        }
+        ctx.stroke();
       }
     }, 256, 256);
 
@@ -119,6 +133,7 @@ export function buildMaterials(r) {
           ctx.fillRect(x + 4, y + 4, bw * 0.4, 3);
         }
       }
+      grain(ctx, w, h, 23);
     }, 256, 128);
     brickMap.repeat.set(3, 2);
 
@@ -133,17 +148,10 @@ export function buildMaterials(r) {
     }, 256, 256);
 
     const woodBump = bumpFromColor(woodMap, 1.1);
-    const plasterBump = bumpFromColor(plasterMap, 0.9);
-    const tileBump = bumpFromColor(tileMap, 1.2);
     const brickBump = bumpFromColor(brickMap, 1.15);
 
     r.mats = {
-      wall: new THREE.MeshStandardMaterial({
-        map: plasterMap, bumpMap: plasterBump, bumpScale: 0.035, roughness: 0.93, color: 0xffffff,
-      }),
-      floor: new THREE.MeshStandardMaterial({
-        map: tileMap, bumpMap: tileBump, bumpScale: 0.05, roughness: 0.48, metalness: 0.09, color: 0xffffff,
-      }),
+      ...roomSurfaces(r, plasterMap, tileMap),
       wood: new THREE.MeshStandardMaterial({
         map: woodMap, bumpMap: woodBump, bumpScale: 0.04, roughness: 0.78, color: 0xffffff,
       }),

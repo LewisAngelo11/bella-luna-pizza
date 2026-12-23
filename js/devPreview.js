@@ -47,6 +47,9 @@ export function parseDevPreview(search = location.search) {
   const read = key => (q.get(key) || "").trim().toLowerCase();
   let key = read("preview");
   if (!key) return null;
+  if (key === "ending" && read("night") === "5") return { kind: "ending", night: 5 };
+  if (key === "postcredits") return { kind: "postcredits", full: read("full") === "1" };
+  if (key === "pizza" || key === "pizzas") return { kind: "pizza" };
   if (key === "jumpscare" || key === "jumscare") return { kind: "jumpscare" };
 
   // Conservar enlaces antiguos como ?preview=customer&id=red_eyes.
