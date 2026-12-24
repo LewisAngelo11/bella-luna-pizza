@@ -113,6 +113,10 @@ assert.ok(combinations.has("apron/normal"));
 assert.deepEqual(listPreviewCustomerIds("fake_manager"), ["apron"]);
 
 globalThis.location = { hostname: "localhost" };
+for (const kind of ["dev", "thursday", "friday", "velkhareth", "shadows"]) {
+  assert.deepEqual(parseDevPreview("?preview="+kind), { kind });
+}
+assert.equal(parseDevPreview("?preview=shadow").eventId, "no_shadow");
 assert.deepEqual(parseDevPreview("?preview=jumpscare"), { kind: "jumpscare" });
 assert.deepEqual(parseDevPreview("?preview=jumscare"), { kind: "jumpscare" });
 for (const [query, face, event] of [
@@ -129,6 +133,11 @@ for (const [query, face, event] of [
 assert.equal(parseDevPreview("?preview=customer&id=red_eyes").eventId, "red_eyes");
 assert.equal(parseDevPreview("?preview=no_shadow&face=unknown"), null);
 globalThis.location.hostname = "example.com";
+assert.equal(parseDevPreview("?preview=dev"), null);
+assert.equal(parseDevPreview("?preview=thursday"), null);
+assert.equal(parseDevPreview("?preview=friday"), null);
+assert.equal(parseDevPreview("?preview=velkhareth"), null);
+assert.equal(parseDevPreview("?preview=shadows"), null);
 assert.equal(parseDevPreview("?preview=jumpscare"), null);
 assert.equal(parseDevPreview("?preview=teeth"), null);
 console.log(`500 turnos simulados · ${combinations.size} combinaciones · ${pizzas.size} pedidos comunes y ${pineapples.size} con piña`);

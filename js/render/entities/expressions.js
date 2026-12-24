@@ -27,7 +27,7 @@ export function updateExpressions(r, dt) {
     if (!table.walkers) continue;
     for (const walker of table.walkers) updateBlink(walker.person, dt);
   }
-  if (!r.customer) return;
+  if (!r.visitors.length) return;
   for (const person of r.visitors) updateBlink(person, dt);
 
   // El audio es el único reloj del gesto. Sin saludo (o durante la carga)

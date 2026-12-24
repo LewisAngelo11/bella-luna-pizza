@@ -5,6 +5,14 @@ import { JUMPSCARE_DURATION } from "./jumpscareTiming.js";
 import { DRAWER_OPEN, DRAWER_CLOSED } from "./registerTiming.js";
 
 let scream;
+let roar;
+
+async function loadRoar() {
+  const response = await fetch(new URL("../assets/audio/velkhareth.mp3", import.meta.url));
+  if (!response.ok) throw new Error("No se pudo cargar la voz de Velkhareth");
+  const decoder = new OfflineAudioContext(1, 1, 32000);
+  return decoder.decodeAudioData(await response.arrayBuffer());
+}
 
 export class AudioEngine {
   constructor() {
@@ -109,6 +117,108 @@ export class AudioEngine {
     g.connect(opts.dest || this.sfxGain || this.master);
     src.start(t);
     src.stop(t + dur + 0.02);
+  }
+
+  // El golpe, la risa y sus ecos comparten una pista estéreo ya mezclada.
+  prepareShadow() {
+    if (!this.enabled) return;
+    return this.shadowLoad ??= fetch(new URL("../assets/audio/velkhareth-shadow.mp3", import.meta.url))
+      .then(response => {
+        if (!response.ok) throw new Error("Audio de sombra no disponible");
+        return response.arrayBuffer();
+      })
+      .then(data => this.ctx.decodeAudioData(data))
+      .then(buffer => { this.shadowBuffer = buffer; })
+      .catch(error => {
+        this.shadowLoad = null;
+        console.warn("No se pudo preparar la risa de Velkhareth", error);
+      });
+  }
+
+  prepareCounterSounds() {
+    if (!this.enabled) return;
+    this.counterSounds ??= {};
+    return Promise.all(["growl", "laugh"].map(cue => {
+      return this.counterSounds[cue] ??= fetch(new URL(`../assets/audio/counter-${cue}.mp3`, import.meta.url))
+        .then(response => {
+          if (!response.ok) throw new Error(String(response.status));
+          return response.arrayBuffer();
+        })
+        .then(data => this.ctx.decodeAudioData(data))
+        .catch(error => {
+          delete this.counterSounds[cue];
+          console.warn("No se pudo cargar el sonido del mostrador", cue, error);
+        });
+    }));
+  }
+
+  stopCounterSound() {
+    this.counterCue = null;
+    this.counterGrowl?.source.stop();
+    this.counterGrowl = null;
+    this.counterSource?.stop();
+    this.counterSource = null;
+  }
+
+  fadeCounterGrowl(seconds) {
+    this.counterCue = null;
+    if (!this.counterGrowl) return;
+    const { source, gain } = this.counterGrowl;
+    const now = this._now();
+    gain.gain.setValueAtTime(1, now);
+    gain.gain.linearRampToValueAtTime(0, now + seconds);
+    source.stop(now + seconds);
+  }
+
+  async counterSound(cue, offset = 0) {
+    if (!this.enabled) return;
+    if (!this.counterSounds?.[cue]) this.prepareCounterSounds();
+    const now = this._now();
+    if (cue === "growl") this.stopCounterSound();
+    const request = this.counterCue = Symbol(cue);
+    const buffer = await this.counterSounds[cue];
+    if (!buffer || request !== this.counterCue) return;
+    const delay = offset + this._now() - now;
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    if (cue === "growl") {
+      // La toma tiene un ataque único y tres segundos de fondo con extremos empalmados.
+      source.loop = true;
+      source.loopStart = 2;
+      source.loopEnd = 5;
+      const gain = this.ctx.createGain();
+      source.connect(gain).connect(this.sfxGain);
+      this.counterGrowl = { source, gain };
+      source.start(0, delay < 5 ? delay : 2 + (delay - 2) % 3);
+      return;
+    }
+    if (delay >= buffer.duration) return;
+    this.counterSource = source;
+    source.connect(this.sfxGain);
+    source.start(0, delay);
+  }
+
+  shadowPass(direction, duration) {
+    if (!this.enabled) return;
+    if (!this.shadowBuffer) {
+      this.prepareShadow();
+      this.noiseBurst(.4, .32, { freq: 540 });
+      this.tone(82, .6, "triangle", .45);
+      return;
+    }
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    // Al repetir la prueba manual, evitar que se acumulen las risas.
+    this.shadowSource?.stop();
+    const source = this.shadowSource = ctx.createBufferSource();
+    source.buffer = this.shadowBuffer;
+    source.playbackRate.value = .93 + Math.random()*.14;
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(-.52*direction, now);
+    pan.pan.linearRampToValueAtTime(.64*direction, now + duration*.48);
+    pan.pan.linearRampToValueAtTime(0, now + duration);
+    source.connect(pan).connect(this.sfxGain);
+    source.start(now);
   }
 
   cashRegister() {
@@ -317,7 +427,14 @@ export class AudioEngine {
   }
 
   // Compartir la carga entre partida y visor. Si falla, reintentar al reproducir.
-  static prepareJumpscare() {
+  static prepareJumpscare(trueForm = false) {
+    if (trueForm) {
+      return roar ??= loadRoar().catch(error => {
+        roar = null;
+        console.warn("No se pudo preparar el rugido de Velkhareth", error);
+        return null;
+      });
+    }
     return scream ??= loadScream().catch(error => {
       scream = null;
       console.warn("No se pudo preparar el grito del espectro", error);
@@ -325,12 +442,12 @@ export class AudioEngine {
     });
   }
 
-  async jumpscare(elapsed = 0) {
+  async jumpscare(elapsed = 0, trueForm = false) {
     if (!this.enabled || elapsed >= JUMPSCARE_DURATION) return false;
     this.stopJumpscare();
     const source = this.scareSource = this.ctx.createBufferSource();
     const start = this._now();
-    const buffer = await AudioEngine.prepareJumpscare();
+    const buffer = await AudioEngine.prepareJumpscare(trueForm);
     if (this.scareSource !== source) return false;
     const now = this._now();
     const offset = elapsed + (now - start);

@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { buildHands, poseHands } from "./specterHands.js";
+import { buildVelkhareth, poseVelkhareth } from "./velkhareth.js";
 import { buildSpecter } from "./specter.js";
 
-import { JUMPSCARE_IMPACT, JUMPSCARE_DURATION, RECOIL, SECOND_CRY, BITE_CONTACT } from "../../jumpscareTiming.js";
+import { JUMPSCARE_IMPACT, JUMPSCARE_DURATION, RECOIL, SECOND_CRY, BITE_CONTACT,
+  VELKHARETH_IMPACT, VELKHARETH_ROAR } from "../../jumpscareTiming.js";
 export { JUMPSCARE_DURATION } from "../../jumpscareTiming.js";
 
 export function clearImpactShake(r) {
@@ -11,9 +13,17 @@ export function clearImpactShake(r) {
   r.jumpImpactActive = false;
 }
 
+export function selectJumpscare(r, trueForm) {
+  r.trueForm = trueForm;
+  if (trueForm) r.velkhareth ??= buildVelkhareth(r.camera);
+  if (r.velkhareth) r.velkhareth.root.visible = trueForm;
+  r.jumpGroup.visible = r.jumpHands.visible = !trueForm;
+}
+
 export function restJumpscare(r) {
   clearImpactShake(r);
   r.jumpVoid.visible = false;
+  if (r.trueForm) return poseVelkhareth(r, 0, true);
   r.specter.bite.value = 0;
   r.specter.gape.value = 0;
   r.jumpHands.visible = r.jumpGroup.visible;
@@ -25,14 +35,15 @@ export function restJumpscare(r) {
   r.specter.drift.value = 0;
 }
 
-// Misma secuencia en la partida y en el visor. Primero inclina la cabeza,
-// se precipita hacia el jugador y, después de un breve retroceso, vuelve a atacar.
+// La partida y el visor comparten los impactos y las poses.
 export function poseJumpscare(r, elapsed) {
   r.jumpVoid.visible = true;
   const { smoothstep } = THREE.MathUtils;
-  const impactTime = elapsed - JUMPSCARE_IMPACT;
+  const secondRoar = r.trueForm && elapsed >= VELKHARETH_ROAR;
+  const impact = r.trueForm ? (secondRoar ? VELKHARETH_ROAR : VELKHARETH_IMPACT) : JUMPSCARE_IMPACT;
+  const impactTime = elapsed - impact;
   if (impactTime >= 0 && impactTime < .22 && !r.jumpMotionPreference?.matches) {
-    const strength = smoothstep(impactTime, 0, .015) * (1 - smoothstep(impactTime, .025, .22));
+    const strength = (r.trueForm && !secondRoar ? 2.6 : 1) * smoothstep(impactTime, 0, .015) * (1 - smoothstep(impactTime, .025, .22));
     // Desplazar la proyección mueve también al espectro, que cuelga de la cámara.
     r.camera.updateProjectionMatrix();
     const projection = r.camera.projectionMatrix;
@@ -43,6 +54,7 @@ export function poseJumpscare(r, elapsed) {
   } else {
     clearImpactShake(r);
   }
+  if (r.trueForm) return poseVelkhareth(r, elapsed);
   const rush = smoothstep(elapsed, 0.035, 0.28);
   const recoil = smoothstep(elapsed, 0.28, RECOIL) - smoothstep(elapsed, RECOIL, SECOND_CRY);
   const strike = smoothstep(elapsed, RECOIL, SECOND_CRY);

@@ -15,20 +15,33 @@ try {
   document.querySelector("div").append(source.getElementById("app"));
   const g = Object.assign(Object.create(Game.prototype), {
     audio: { init:noop, resume:noop, startAmbience:noop, click:noop, knock:noop, noiseBurst:noop, winChime:noop },
-    renderer: { setLookingBehind:noop, setFreezerOpen:noop, setOvenOn:noop, setCustomer:noop, update:noop },
-    orderVoice: { stop:noop }, isLookingBehind:()=>false, syncBehindControls:noop,
+    renderer: { setLookingBehind:noop, setFreezerOpen:noop, setOvenOn:noop, setCustomer:noop, update:noop,
+      startShadow() {
+        check(g.inVelkharethPhase(), "Sombra fuera de fase");
+        check(!g.flickerIntensity, "Sombra durante el parpadeo");
+        g.shadows++;
+      }
+    },
+    orderVoice: { stop:noop }, isLookingBehind() { return !!this.behind; }, syncBehindControls:noop,
     hideWarningBanner:noop, hideInfoBanner:noop, hideCustomerPanel:noop, hidePhone:noop,
     resetPizzaOrders() { this.pizzaOrders = []; this.waitingCustomers = []; },
     showCampaignEnding(night) { this.endingNight = night; },
     showScreen:noop, updateClockUI:noop, updateFearUI:noop, updateStorm:noop, updateBanners:noop,
     showInfo:noop, showWarning:noop, clearWarningEvent:noop, updatePizzaOrders:noop,
+    showCustomerUI(customer) {
+      check(customer.id === "counter_shadow" && this.inVelkharethPhase(), "Visita fuera de fase");
+      this.lateVisits++;
+      this.resolveCustomer(this.counterShadow.whiteEyes ? "refuse" : "serve_garlic");
+    },
     saveNight(night, complete) { this.night = night; this.campaignComplete = complete; },
     die(reason) { throw new Error(reason+" a las "+this.getHourDecimal()); },
-    startPhone() { this.endPhone(); },
+    startPhone() { this.addFear(-3); this.endPhone(); },
     spawnCustomer() {
+      check(!this.inVelkharethPhase(), "Cliente después de las tres");
       const hour = this.getDisplayHour();
       check(this.pickCustomer(hour,this.fear,this.night).anomaly,"Visita normal");
       if (hour === 22) this.earlyVisits++;
+      this.addFear(-5);
       this.customerQueueTimer = this.nextCustomerDelay();
     },
   });
@@ -67,15 +80,20 @@ try {
   saturday.click();
   check(started === 6, "Aceptar el turno");
   let total = 0;
+  let lateVisits = 0;
+  const lateBreakdowns = { freezer: 0, oven: 0, door: 0 };
   for (let run=0; run<20; run++) {
     await g.startShift();
     check(!g.practiceShift, "El sábado no admite práctica");
     g.earlyVisits = 0;
+    g.lateVisits = 0;
+    g.shadows = 0;
     let knocks = false, opened = false;
     // Respuesta ideal a los equipos. Aislar el desgaste ambiental del tiempo de atención.
     for (let i=0; g.playing && i<5400; i++) {
       g.update(.05);
       if (!g.playing) break;
+      check(g.inVelkharethPhase() || g.doorLocked || !g.flickerIntensity, "Puerta abierta durante un parpadeo antes de las tres");
       const hour = g.getDisplayHour();
       check(g.isWitchingHour() === (hour !== 22), "Horario crítico");
       if (hour === 22) {
@@ -84,27 +102,34 @@ try {
         check(g.ovenOn && !g.flickerIntensity, "Fallo prematuro");
       }
       if (g.freezerOpen) {
-        g.freezerOpen = false;
-        g.freezerAutoPhase = null;
-        g.freezerAutoNextIn = g.nextFreezerAutoDelay();
+        if (g.inVelkharethPhase()) lateBreakdowns.freezer++;
+        g.checkFreezer();
       }
+      g.behind = true;
       if (!g.ovenOn) {
-        g.ovenOn = true;
-        g.ovenOffDeadline = 0;
-        g.ovenEventTimer = g.nextOvenDelay();
+        if (g.inVelkharethPhase()) lateBreakdowns.oven++;
+        g.toggleOven();
       }
-      g.doorLocked = true;
-      g.eyesClosed = !!g.flickerIntensity;
+      if (!g.doorLocked) {
+        if (g.inVelkharethPhase()) lateBreakdowns.door++;
+        g.toggleDoor();
+      }
+      g.behind = false;
+      if (g.eyesClosed !== !!g.flickerIntensity) g.setEyesClosed(!!g.flickerIntensity);
       if (g.fear >= 20 && !g.coffeeCooldown) {
         const before = g.fear;
         g.useCoffee();
-        check(g.fear === before-20 && g.coffeeCooldown === 15, "Café doble");
+        check(g.fear === before-20 && g.coffeeCooldown === 10, "Recarga del café");
         total++;
       }
     }
     check(g.earlyVisits === 1 && knocks && opened, "Primera hora");
+    check(g.shadows >= 10 && g.shadows <= 23, "Frecuencia de las sombras");
+    lateVisits += g.lateVisits;
     check(!g.playing && g.campaignComplete && g.endingNight === 6, "Victoria del sábado");
   }
+  check(lateVisits >= 40 && Object.values(lateBreakdowns).every(count => count >= 40),
+    "Frecuencia media de visitas y averías después de las tres");
   g.updateMenuNight();
   check(!saturday.hidden && !document.getElementById("btn-epilogue").hidden, "Repetir el sábado y el epílogo");
   start.click();

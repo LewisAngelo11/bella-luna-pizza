@@ -1,5 +1,5 @@
 /* Bella Luna Pizza — service worker (cache shell + assets del origen) */
-const CACHE = "bella-luna-v182";
+const CACHE = "bella-luna-v233";
 
 const PRECACHE = [
   "./",
@@ -13,6 +13,7 @@ const PRECACHE = [
   "./js/herald.js",
   "./js/endingText.js",
   "./js/devPreview.js",
+  "./js/devMenu.js",
   "./js/devPizza.js",
   "./js/devJumpscare.js",
   "./js/rules.js",
@@ -38,8 +39,8 @@ const PRECACHE = [
   "./js/render/texUtils.js",
   "./js/render/systems/frameUpdate.js",
   ...[
-    "index", "chair", "clock", "counter", "customer", "customerModels", "door", "dust", "embers", "freezer",
-    "expressions", "jumpscare", "specter", "specterHands", "kitchenProps", "lamp", "menu", "neon", "oven", "pizzaBoxes", "plant",
+    "index", "chair", "clock", "counter", "counterShadow", "customer", "customerModels", "door", "dust", "embers", "freezer",
+    "expressions", "jumpscare", "specter", "specterHands", "velkhareth", "velkharethShadow", "velkharethPassage", "kitchenProps", "lamp", "menu", "neon", "oven", "pizzaBoxes", "plant",
     "portrait", "poster", "rain", "rug", "shell", "stains", "table", "tables", "walk", "window",
   ].map(name => `./js/render/entities/${name}.js`),
   "./vendor/simplex-noise.js",
@@ -48,6 +49,10 @@ const PRECACHE = [
     .flatMap(id => ["", "-hi", "-hello", "-evening", "-how"].map(suffix =>
       `./assets/audio/greetings/${id}${suffix}.mp3`)),
   "./assets/audio/scream.wav",
+  "./assets/audio/velkhareth.mp3",
+  "./assets/audio/velkhareth-shadow.mp3",
+  "./assets/audio/counter-growl.mp3",
+  "./assets/audio/counter-laugh.mp3",
   "./assets/audio/sip.wav",
   "./assets/audio/espresso.mp3",
   "./assets/audio/rain.mp3",

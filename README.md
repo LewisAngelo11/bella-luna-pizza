@@ -113,9 +113,13 @@ Desactiva **Jumpscare al perder** en el menú principal o en pausa. Si pierdes, 
 
 El jumpscare está activado por defecto. El navegador recuerda tu elección para las siguientes partidas. El visor de desarrollo tiene sus propios controles.
 
+### Modo desarrollador
+
+Desde el menú principal en localhost, pulsa **Mayús + D** o toca **Modo desarrollador**. La pantalla reúne los simuladores de jueves, viernes y sábado, las sombras, los visores de clientes, pizzas y jumpscares, y las vistas previas del final. Pulsa **Esc** en esa pantalla para volver al menú principal.
+
 ### Vista previa de clientes
 
-Abre [la vista previa local](http://localhost:8080/?preview=normal) y selecciona una anomalía en la tarjeta. **Anterior** y **Siguiente** o las flechas **←** y **→** cambian al cliente y conservan la anomalía. Hay once personajes porque [la pareja mayor](http://localhost:8080/?preview=couple) entra junta. Al seleccionar [Falso gerente](http://localhost:8080/?preview=manager) aparece siempre el hombre del delantal. Elige otra opción para volver a recorrer los personajes. Pulsa **Esc** para volver al menú.
+Abre [la vista previa local](http://localhost:8080/?preview=normal) y selecciona una anomalía en la tarjeta. **Anterior** y **Siguiente** o las flechas **←** y **→** cambian al cliente y conservan la anomalía. Hay once personajes porque [la pareja mayor](http://localhost:8080/?preview=couple) entra junta. Al seleccionar [Falso gerente](http://localhost:8080/?preview=manager) aparece siempre el hombre del delantal. Elige otra opción para volver a recorrer los personajes. Pulsa **Esc** para volver al modo desarrollador.
 
 Al llegar, cada cliente elige al azar entre **«Hey there!»**, **«Hi!»**, **«Hello!»**, **«Good evening!»** y **«How are you?»**. Se excluyen la última frase que sonó en el local y las dos últimas de ese personaje. Cada personaje tiene su propio audio en inglés, generado previamente con Kokoro y guardado en `assets/audio/greetings/`. Los labios siguen la intensidad de cada grabación. La voz es la misma en todas las visitas de ese personaje, con independencia de la anomalía o del navegador. La boca se mueve solo durante el saludo y vuelve al reposo mientras el pedido sigue en la tarjeta. En la pareja, la mujer saluda y hace el pedido.
 
@@ -129,15 +133,27 @@ En [Ojos rojos](http://localhost:8080/?preview=red_eyes), pulsa **Dar pan de ajo
 
 ### Vista previa de pizzas
 
-Pulsa **Ver pizzas** en la vista de clientes o abre el [mostrador local](http://localhost:8080/?preview=pizza). Usa el selector o las flechas ← y → para cambiar de receta. **Esc** vuelve al menú.
+Pulsa **Ver pizzas** en la vista de clientes o abre el [mostrador local](http://localhost:8080/?preview=pizza). Usa el selector o las flechas ← y → para cambiar de receta. **Esc** vuelve al modo desarrollador.
 
 ### Vista previa del jumpscare
+
+El selector permite cambiar entre el espectro humano y [Velkhareth en su forma real](http://localhost:8080/?preview=jumpscare&form=velkhareth). En partida, la forma real aparece al perder el sábado desde las 03:00 hasta el cierre.
+
+En el mismo selector, [Sábado · 03:00](http://localhost:8080/?preview=velkhareth) inicia las últimas tres horas con el local vacío y [Probar sombras](http://localhost:8080/?preview=shadows) congela el reloj y aísla las apariciones. Ambas pruebas conservan el progreso guardado. Pulsa **V** o toca **Sombra** para provocar un cruce en el comedor o la cocina, según hacia dónde mires. Si el navegador bloquea el audio al cargar, toca la pantalla para activarlo.
+
+[Viernes · 02:00](http://localhost:8080/?preview=friday) inicia el simulador de la noche 5 con el local en orden y la cordura al máximo. La hora crítica acaba a las 05:00 y el turno continúa hasta las 06:00 con las reglas del viernes. Puedes reintentar desde las 02:00 sin modificar el progreso de campaña.
+
+[Jueves · 03:00](http://localhost:8080/?preview=thursday) inicia la noche 4 con el local en orden y la cordura al máximo. La hora crítica acaba a las 04:00 y el turno continúa hasta las 06:00. Puedes reintentar desde las 03:00 sin modificar el progreso de campaña.
+
+Toca **Ojos rojos fijos** u **Ojos rojo y blanco** para elegir la sombra del mostrador. También puedes usar **B** o **Mayús + B**, respectivamente. Dale **pan de ajo** a la primera y **rechaza** a la segunda. Una vez que puedes atenderla, pierdes diez puntos de cordura por cada tres segundos de espera. Al llegar y al retirarse, ambas sombras abren la puerta si está cerrada y apagan el horno si está encendido. En la fase completa, los plazos empiezan a contar al responder correctamente. Si al retirarse sigue pendiente alguna reparación, pierdes diez puntos de cordura una sola vez y el plazo de esa avería sigue corriendo.
+
+Cada cruce dura entre 0,55 y 1,07 segundos. La sombra atenúa la iluminación del local un 80 %. Cuando se disipa la estela, las luces titubean una vez y recuperan su intensidad en 1,5 segundos. Ver la sombra resta hasta cinco puntos de cordura una sola vez y siempre deja al menos uno. El sábado el café tarda diez segundos en recargarse y recupera veinte puntos. A partir de las 03:00, el parpadeo quita diez puntos y puede empezar mientras haya una avería de cocina o una visita en el mostrador. Los plazos de la puerta, el horno y la espera de la sombra se detienen hasta que vuelva la luz. Ejecuta `node tests/velkhareth.mjs` con Node 22.15 o posterior para comprobar la transición y los cruces.
 
 Abre el [visor local del jumpscare](http://localhost:8080/?preview=jumpscare). El espectro aparece quieto y el sonido empieza desactivado. **Reproducir animación** muestra una sola pasada de 3 segundos. **Activar sonido** habilita el grito para la próxima reproducción. Puedes silenciarlo de inmediato con **Desactivar sonido**.
 
 La vista previa usa el mismo modelo, la misma animación y el mismo grito que la partida. El segundo grito completo dura 3,8 segundos y se aleja sobre la pantalla de derrota. La reverberación estéreo se desvanece durante 1,5 segundos más, para un total de 5,3 segundos. Volver al menú o reintentar interrumpe el eco.
 
-**Detener** o **Esc** devuelve el modelo al reposo. En reposo, **Esc** vuelve al menú. Al ocultar la pestaña se detiene la reproducción y se desactiva el sonido.
+**Detener** o **Esc** devuelve el modelo al reposo. En reposo, **Esc** vuelve al modo desarrollador. Al ocultar la pestaña se detiene la reproducción y se desactiva el sonido.
 
 La [prueba de audio](http://localhost:8080/tests/audio.html) comprueba la sincronización, los niveles y el final del eco a 44,1 y 48 kHz sin reproducir sonido por los altavoces.
 
@@ -332,6 +348,8 @@ Si aún no hay archivo `LICENSE` en la raíz, añade uno al publicar (por ejempl
 - **Juego / código:** Bella Luna Pizza  
 - **Render:** [Three.js](https://threejs.org/)  
 - **Fuentes:** Cinzel, IBM Plex Mono, Special Elite (Google Fonts)  
+- El rugido de Velkhareth combina un chillido generado con Sound y tomas de [DEVIL BEAST](https://freesound.org/people/TheVoiceJournals/sounds/815464/) de TheVoiceJournals ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)), con cambios de tono, impactos graves y reverberación.
+- El audio de las sombras mezcla un estruendo sintetizado con fragmentos del rugido y del saludo `apron-hi` para formar la risa con eco estéreo.
 - El grito del espectro usa [Horror shrieks woman](https://freesound.org/people/AderuMoro/sounds/320740/) de [AderuMoro](https://www.youtube.com/user/AderuMoro), publicado bajo [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). La [toma local](assets/audio/scream.wav) conserva íntegro el segundo grito de la grabación original, con un ajuste de tono y ecualización. El juego añade distorsión y eco al preparar la mezcla.
 
 ---

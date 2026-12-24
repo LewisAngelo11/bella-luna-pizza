@@ -1,4 +1,5 @@
 import { showEnding } from "./ending.js";
+import { SHADOW_RISE, SHADOW_SINK, SHADOW_EXIT } from "./render/entities/counterShadow.js";
 import { turnPage } from "./pageTurn.js";
 import { advanceArrival, advanceQueue, advanceDeparture } from "./render/entities/walk.js";
 import {
@@ -19,15 +20,32 @@ import { AudioEngine } from "./audio.js";
 import { OrderVoice } from "./orderVoice.js";
 import { MenuScene, VERSION as MENU_VERSION } from "./menu/MenuScene.js";
 import {
+  DEV_MENU_URL,
   PREVIEW_EVENTS,
   resolvePreviewCustomer,
   listPreviewCustomerIds,
 } from "./devPreview.js";
 
 const PIZZA_SECONDS = 12;
+const HOT_PIZZA_SECONDS = 20;
 const ORDER_TABLES = [4, 1, 2];
+const THURSDAY_PREVIEW_START = 27 * 60; // 03:00 del día siguiente
+const FRIDAY_PREVIEW_START = 26 * 60; // 02:00 del día siguiente
+const VELKHARETH_START = 27 * 60; // 03:00 del día siguiente
+const CLOSE = 30 * 60;
+const EXTREME_BREAK = 2;
+const COUNTER_WAIT_SECONDS = 3;
+const SHADOW_ON_REOPEN_CHANCE = .3;
+const GROWL_START = .22;
 
 const JUMPSCARE_KEY = "bella-luna-jumpscare";
+
+function formatShiftTime(totalMinutes) {
+  const minute = Math.floor(totalMinutes) % (24 * 60);
+  const hours = String(Math.floor(minute / 60)).padStart(2, "0");
+  const minutes = String(minute % 60).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
 
 const LUNA_NOTES = [
   // Noche 1 — Lunes
@@ -64,7 +82,7 @@ const LUNA_NOTES = [
   [
     "Lamento tener que pedirte que regreses.\n\nNo solemos abrir los sábados por la noche, pero las cosas no han ido demasiado bien últimamente y tenemos algunos pagos pendientes. Espero que con esta noche sea suficiente.\n\nNo hemos anunciado nuestra apertura, así que no esperes demasiados clientes habituales.",
     "Cuando pasé por el local, me sorprendió lo mucho que había bajado la temperatura. También había bastante niebla, incluso dentro del establecimiento. No recuerdo que haya hecho tanto frío en esta época del año.",
-    "Escúchame bien. Esta noche necesito que respetes el reglamento al pie de la letra. No importa lo que hayas aprendido durante los últimos cinco días.\n\nHay una razón por la que nunca abrimos los sábados.\n\nTe dejé café de sobra. Espero que no lo necesites todo.\n\nA las seis, quiero que estés fuera del local.",
+    "Escúchame bien. Esta noche necesito que respetes el reglamento al pie de la letra. No importa lo que hayas aprendido durante los últimos cinco días.\n\nHay una razón por la que nunca abrimos los sábados. Si una sombra llega al mostrador, espera a ver sus ojos. Si el rojo cambia a blanco, recházala. Si se mantienen rojos, dale pan de ajo.\n\nTe dejé café de sobra. Espero que no lo necesites todo.\n\nA las seis, quiero que estés fuera del local.",
   ],
 ];
 
@@ -91,6 +109,9 @@ export class Game {
       if (document.hidden) {
         this.orderVoice.stop();
         syncCoffeeSound(this.audio, 0);
+        this.audio.stopCounterSound();
+      } else if (this.playing && !this.paused) {
+        this.resumeCounterGrowl();
       }
       this.lastTs = 0;
       this.quality.reset();
@@ -108,7 +129,6 @@ export class Game {
     this._previewIndex = 0;
     this.playing = false;
     this.timeMinutes = 22 * 60; // 22:00
-    this.endMinutes = 6 * 60 + 24 * 60; // 06:00 next day as absolute
     this.fear = 0; // 0 = sane, 100 = break
     this.doorLocked = true;
     this.doorAutoNextIn = 0;
@@ -156,7 +176,13 @@ export class Game {
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
 
-    if (preview?.kind === "customer") {
+    if (preview?.kind === "thursday") {
+      this.startDevPhase(4);
+    } else if (preview?.kind === "friday") {
+      this.startDevPhase(5);
+    } else if (preview?.kind === "velkhareth" || preview?.kind === "shadows") {
+      this.startDevPhase(6, preview.kind === "shadows");
+    } else if (preview?.kind === "customer") {
       this.startDevCustomerPreview(preview.id, preview.eventId);
     } else {
       this.showScreen("menu");
@@ -164,6 +190,51 @@ export class Game {
       // En navegadores sin periodos de inactividad, la primera carta prepara la sala.
       window.requestIdleCallback?.(() => this.renderer.prepareRoom());
     }
+  }
+
+  startDevPhase(night, manual = false) {
+    this.devPhase = true;
+    this.manualShadows = manual;
+    this.night = night;
+    this.syncJumpscareOption();
+    if (night === 6) this.addShadowPreviewControls();
+    document.getElementById("btn-restart").onclick = () => location.reload();
+    this._bindMenuAmbienceUnlock();
+    this.startShift();
+  }
+
+  addShadowPreviewControls() {
+    const button = document.createElement("button");
+    button.textContent = "Sombra [V]";
+    button.onclick = () => this.testShadow();
+    const redEyes = document.createElement("button");
+    redEyes.className = "btn small";
+    redEyes.textContent = "Ojos rojos fijos";
+    redEyes.onclick = () => this.testCounterShadow();
+    const flashingEyes = document.createElement("button");
+    flashingEyes.className = "btn small";
+    flashingEyes.textContent = "Ojos rojo y blanco";
+    flashingEyes.onclick = () => this.testCounterShadow(true);
+    const controls = document.createElement("div");
+    controls.className = "dev-shadow";
+    button.className = "btn small";
+    controls.append(button, redEyes, flashingEyes);
+    document.querySelector(".clock-wrap").append(controls);
+  }
+
+  testShadow() {
+    if (!this.devPhase || !this.playing || this.paused || !this.inVelkharethPhase()) return;
+    if (this.flickerIntensity > 0 || this.shadowActive) return;
+    this.audio.resume();
+    this.renderer.startShadow(this.isLookingBehind());
+    this.shadowIn = this.nextShadowDelay();
+  }
+
+  testCounterShadow(whiteEyes = false) {
+    if (!this.devPhase || !this.playing || this.paused || !this.inVelkharethPhase() || this.counterShadow) return;
+    this.audio.resume();
+    this.counterShadowPreviewWhiteEyes = whiteEyes;
+    this.counterShadowIn = 0;
   }
 
   /** Solo localhost: spawnea cliente sin reloj ni eventos. */
@@ -386,6 +457,8 @@ export class Game {
         return;
       }
       if (!this.playing || this.paused) return;
+      if (this.devPhase && e.code === "KeyV" && !e.repeat) this.testShadow();
+      if (this.devPhase && e.code === "KeyB" && !e.repeat) this.testCounterShadow(e.shiftKey);
       if (e.code === "KeyR") this.toggleRulesPanel();
       if (e.code === "KeyF" && !this.isLookingBehind()) this.checkFreezer();
       if (e.code === "KeyC" && !this.isLookingBehind()) this.useCoffee();
@@ -691,6 +764,7 @@ export class Game {
   }
 
   showScreen(name, paperAlreadyPlayed = false) {
+    if (this.devPhase && name === "menu") return location.replace(DEV_MENU_URL);
     ["menu", "letter", "intro", "rules", "hud", "pause", "end"].forEach((id) => {
       document.getElementById(`screen-${id}`).classList.toggle("active", id === name);
     });
@@ -702,6 +776,9 @@ export class Game {
     if (onMenu) this.updateMenuNight();
     this.audio.setMenuWeather(onMenu);
     if (onMenu || name === "end") {
+      this.renderer.passage?.clear();
+      this.audio.shadowSource?.stop();
+      this.audio.stopCounterSound?.();
       syncCoffeeSound(this.audio, 0);
       this.resetPizzaOrders();
     }
@@ -724,6 +801,7 @@ export class Game {
 
   pauseGame() {
     if (!this.playing || this.paused) return;
+    if (this.counterShadow) this.audio.stopCounterSound?.();
     this.orderVoice.stop();
     syncCoffeeSound(this.audio, 0);
     this.paused = true;
@@ -736,15 +814,24 @@ export class Game {
     document.getElementById("screen-pause").classList.add("active");
   }
 
+  resumeCounterGrowl() {
+    const shadow = this.counterShadow;
+    if (shadow && !shadow.resolved && shadow.age >= GROWL_START) {
+      this.audio.counterSound?.("growl", shadow.age - GROWL_START);
+    }
+  }
+
   resumeGame() {
     if (!this.paused) return;
     this.paused = false;
+    this.resumeCounterGrowl();
     this.audio?.click?.();
     document.getElementById("screen-pause").classList.remove("active");
     this.showScreen("hud");
   }
 
   quitToMenu() {
+    if (this.devPreview) return location.replace(DEV_MENU_URL);
     this.orderVoice.stop();
     this.paused = false;
     this.playing = false;
@@ -812,6 +899,11 @@ export class Game {
     prepareCoffee(this.audio);
     // Cargar la toma local al empezar el turno sin bloquear el primer cuadro.
     if (this.jumpscareEnabled) AudioEngine.prepareJumpscare();
+    if (this.night === 6) {
+      AudioEngine.prepareJumpscare(true);
+      this.audio.prepareShadow?.();
+      this.audio.prepareCounterSounds?.();
+    }
 
     this.playing = true;
     this.paused = false;
@@ -819,6 +911,16 @@ export class Game {
     this.storm = null;
     this.renderer.flash = 0;
     this.timeMinutes = 22 * 60;
+    if (this.devPhase) {
+      if (this.night === 4) this.timeMinutes = THURSDAY_PREVIEW_START;
+      if (this.night === 5) this.timeMinutes = FRIDAY_PREVIEW_START;
+      if (this.night === 6) this.timeMinutes = VELKHARETH_START;
+    }
+    this.phaseStarted = false;
+    this.counterShadow = null;
+    this.counterShadowIn = Infinity;
+    this.counterShadowPreviewWhiteEyes = null;
+    this.renderer.passage?.clear();
     this.fear = 0;
     this.doorLocked = true;
     this.doorAutoNextIn = 0; // se arma al cruzar las 02:00
@@ -829,7 +931,7 @@ export class Game {
     this.freezerAutoPhase = null;
     this.freezerAutoTimer = 0;
     this.freezerAutoCloseIn = -1;
-    this.freezerAutoNextIn = this.night === 6 ? 12 + Math.random()*4 : 40 + Math.random() * 45;
+    this.freezerAutoNextIn = this.night === 6 ? 10 + Math.random()*4 : 40 + Math.random() * 45;
     this.ovenOn = true;
     this.ovenOffDeadline = 0;
     this.ovenEventTimer = 45 + Math.random() * 50;
@@ -853,6 +955,8 @@ export class Game {
     this.table6Timer = 0;
     this.flickerIntensity = 0;
     this.flickerTimer = 35 + Math.random() * 40;
+    this.awaitingFlickerReopen = false;
+    this._flickerUnsafe = 0;
     this.eyesClosed = false;
     this.eyesClosedNeeded = false;
     this.currentCustomer = null;
@@ -880,10 +984,17 @@ export class Game {
     this.hidePhone();
     document.getElementById("eyes-closed").classList.add("hidden");
     document.getElementById("rules-panel").classList.remove("open");
+    if (this.devPhase && this.night < 6) {
+      this.flickerTimer = this.nextFlickerDelay();
+      this.ovenEventTimer = this.nextOvenDelay();
+      this.freezerAutoNextIn = this.nextFreezerAutoDelay();
+      this.customerQueueTimer = this.nextCustomerDelay();
+    }
     this.updateFearUI();
     this.updateClockUI();
     this.showScreen("hud");
-    this.showInfo(`${this.nightLabel()} · ${this.practiceShift ? "Modo práctica" : "Empieza el turno"}`, 4);
+    if (this.inVelkharethPhase()) this.enterVelkhareth();
+    else this.showInfo(`${this.nightLabel()} · ${this.devPhase ? "Simulador" : this.practiceShift ? "Modo práctica" : "Empieza el turno"}`, 4);
   }
 
   toggleRulesPanel() {
@@ -893,8 +1004,19 @@ export class Game {
 
   setEyesClosed(v) {
     if (!this.playing) return;
+    const reopeningAfterFlicker = !v && this.eyesClosed && this.awaitingFlickerReopen;
     this.eyesClosed = v;
     document.getElementById("eyes-closed").classList.toggle("hidden", !v);
+    if (!v) this.awaitingFlickerReopen = false;
+    if (!reopeningAfterFlicker || this.paused || !this.inVelkharethPhase() ||
+        this.flickerIntensity || this.shadowActive) return;
+    if (Math.random() < SHADOW_ON_REOPEN_CHANCE) {
+      this.renderer.startShadow(this.isLookingBehind());
+      this.shadowIn = this.nextShadowDelay();
+    } else {
+      // Un cruce normal que ya estaba listo tampoco debe salir en este instante.
+      this.shadowIn = Math.max(this.shadowIn, 1.25);
+    }
   }
 
   checkFreezer(fromClick = false) {
@@ -958,7 +1080,8 @@ export class Game {
     this.coffeeReadyAnnounced = false;
     const recovery = this.night === 6 ? 20 : 15;
     this.addFear(-recovery);
-    this.showInfo(`${this.night === 6 ? "Café doble" : "Un café corto"}. El turno pesa un poco menos. (+${recovery}% cordura)`);
+    const coffee = this.night === 6 ? "Café doble" : "Un café corto";
+    this.showInfo(`${coffee}. El turno pesa un poco menos. (+${recovery}% cordura)`);
   }
 
   toggleOven(fromClick = false) {
@@ -1055,11 +1178,11 @@ export class Game {
   }
 
   /**
-   * Advertencia urgente. No interrumpe otra advertencia activa: entra en cola.
+   * Las advertencias entran en cola, salvo cuando necesitan mostrarse de inmediato.
    * zone: "kitchen" | "front"
    * eventId + isActive: si el jugador ya resolvió el evento, no se muestra al salir de cola.
    */
-  showWarning(text, { zone = "front", eventId = null, isActive = null, dur = 3.2 } = {}) {
+  showWarning(text, { zone = "front", eventId = null, isActive = null, dur = 3.2, immediate = false } = {}) {
     const item = {
       text,
       zone,
@@ -1074,8 +1197,12 @@ export class Game {
     }
 
     if (this.warnBanner.timer > 0) {
-      this.enqueueWarning(item);
-      return;
+      if (!immediate) {
+        this.enqueueWarning(item);
+        return;
+      }
+      const previous = this.warnBanner.item;
+      if (previous?.isActive()) this.enqueueWarning(previous);
     }
 
     this.displayWarning(item);
@@ -1103,6 +1230,7 @@ export class Game {
     this.warnBanner.timer = item.dur;
     this.warnBanner.zone = item.zone;
     this.warnBanner.eventId = item.eventId;
+    this.warnBanner.item = item;
   }
 
   hideWarningBanner() {
@@ -1110,6 +1238,7 @@ export class Game {
     this.warnBanner.timer = 0;
     this.warnBanner.zone = null;
     this.warnBanner.eventId = null;
+    this.warnBanner.item = null;
   }
 
   /** Quita de la cola (y del banner activo) un evento ya resuelto. */
@@ -1179,6 +1308,7 @@ export class Game {
   }
 
   spawnCustomer() {
+    if (this.inVelkharethPhase()) return;
     if (this.currentCustomer || this.phoneActive || this.pizzaOrders.length >= ORDER_TABLES.length) return;
 
     const customer = this.pickCustomer(this.getDisplayHour(), this.fear, this.night);
@@ -1215,12 +1345,14 @@ export class Game {
   showCustomerUI(customer) {
     this.setCounterOrder(customer.order);
     this.orderVoice.stop();
-    if (!this.devPreview || this.previewVoice) this.greetCustomer(customer);
+    if (!this.counterShadow && (!this.devPreview || this.previewVoice)) this.greetCustomer(customer);
     const panel = document.getElementById("customer-panel");
     panel.classList.remove("hidden");
     document.getElementById("customer-label").textContent = customer.label;
     document.getElementById("customer-desc").textContent = customer.desc;
-    document.getElementById("customer-order").textContent = customer.order;
+    const order = document.getElementById("customer-order");
+    order.hidden = !customer.order;
+    order.textContent = customer.order ?? "";
 
     const actions = this.devPreview
       ? (this._previewIds.length > 1 ? ["previous", "next"] : [])
@@ -1307,6 +1439,24 @@ export class Game {
     if (this.devPreview) return;
     const c = this.currentCustomer;
     if (!c || this.renderer.arrival || this.renderer.departure) return;
+    if (this.counterShadow) {
+      const shadow = this.counterShadow;
+      if (!this.playing || this.paused || shadow.age < SHADOW_RISE || shadow.resolved) return;
+      this.audio.click();
+      if (action !== c.correct) {
+        const detail = shadow.whiteEyes ? "Debías rechazarla cuando sus ojos cambiaron a blanco."
+          : "Los ojos rojos exigían pan de ajo.";
+        this.die("customer", "La sombra se inclina sobre el mostrador.", detail);
+        return;
+      }
+      shadow.resolved = true;
+      if (action === "refuse") this.refusedCount++;
+      this.audio.fadeCounterGrowl?.(SHADOW_SINK + .4);
+      shadow.exitTime = 0;
+      this.hideCustomerPanel();
+      if (!this.ovenOn || !this.doorLocked) this.showInfo("Revisa la cocina.", 2);
+      return;
+    }
     this.audio.click();
 
     const rule = ruleAtService(c, this.getDisplayHour());
@@ -1384,6 +1534,7 @@ export class Game {
   }
 
   queuePizza(customer) {
+    if (this.inVelkharethPhase()) return;
     const free = ORDER_TABLES.filter(id => !this.pizzaOrders.some(order => order.table === id));
     if (!free.length) return;
     const table = free[Math.floor(Math.random() * free.length)];
@@ -1397,16 +1548,26 @@ export class Game {
 
   updatePizzaOrders(seconds) {
     const order = this.pizzaOrders[0];
-    if (!order || order.remaining === 0) return;
+    if (!order) return;
+    if (order.remaining === 0) {
+      if (order.hotRemaining > 0) {
+        order.hotRemaining -= seconds;
+        if (order.hotRemaining < 1e-9) order.hotRemaining = 0;
+        this.renderer.updatePizzaSteam(HOT_PIZZA_SECONDS - order.hotRemaining, order.hotRemaining);
+      }
+      return;
+    }
     if (!this.ovenOn) {
       this.updatePizzaStatus();
       return;
     }
     order.remaining = Math.max(0, order.remaining - seconds);
     if (order.remaining === 0) {
+      order.hotRemaining = HOT_PIZZA_SECONDS;
       this.renderer.setPizzaReady(true, pizzaRecipe(order.customer.order));
+      this.renderer.updatePizzaSteam(0, order.hotRemaining);
       this.audio.tone(620, .16, "sine", .075);
-      this.showInfo("Pizza lista. Toca la pizza para entregarla.");
+      this.showInfo("Pizza lista. Tócala antes de 20 s para ganar 5 de cordura.");
     }
     this.updatePizzaStatus();
   }
@@ -1437,7 +1598,10 @@ export class Game {
     }
     this.servedCount++;
     this.renderer.openRegister(this.audio.cashRegister());
-    this.showInfo(`Pizza entregada a la mesa ${order.table}.`);
+    const hot = order.hotRemaining > 0;
+    if (hot) this.addFear(-5);
+    const bonus = hot ? " (+5% cordura)" : "";
+    this.showInfo(`Pizza entregada a la mesa ${order.table}.${bonus}`);
   }
 
   clearCustomer() {
@@ -1542,40 +1706,169 @@ export class Game {
     return witchingHour(this.night, this.getDisplayHour());
   }
 
+  inVelkharethPhase() {
+    return this.night === 6 && this.timeMinutes >= VELKHARETH_START && this.timeMinutes < CLOSE;
+  }
+
+  enterVelkhareth() {
+    this.phaseStarted = true;
+    this.orderVoice.stop();
+    this.currentCustomer = null;
+    this.customerAttendTimer = this.customerAttendTicks = 0;
+    this.resetPizzaOrders();
+    this.renderer.setCustomer(null);
+    this.hideCustomerPanel();
+    this.hideInfoBanner();
+    // Mantener las urgencias en curso y adelantar sólo los próximos sucesos.
+    this.saturdayBreak = Math.max(1.25, Math.min(this.saturdayBreak, EXTREME_BREAK));
+    this.doorAutoNextIn = Math.min(this.doorAutoNextIn || 7, 7);
+    this.ovenEventTimer = Math.min(this.ovenEventTimer, 10);
+    this.flickerTimer = Math.min(this.flickerTimer, this.nextFlickerDelay());
+    this.freezerAutoNextIn = Math.min(this.freezerAutoNextIn, 9);
+    this.freezerKnockTimer = Math.min(this.freezerKnockTimer, 8);
+    this.shadowIn = .9 + Math.random()*1.1;
+    this.counterShadowIn = this.manualShadows ? Infinity : 7 + Math.random()*5;
+  }
+
+  sabotageKitchen(penalizeUnrepaired = false) {
+    const openDoor = this.doorLocked;
+    const stopOven = this.ovenOn;
+    if (openDoor) {
+      this.doorLocked = false;
+      this.eventCooldown = 0;
+    }
+    if (stopOven) {
+      this.ovenOn = false;
+      this.ovenOffDeadline = 5;
+      this.renderer.setOvenOn(false);
+    }
+    let message = "";
+    if (openDoor && stopOven) message = "El horno se apagó y la puerta trasera se abrió.";
+    else if (openDoor) message = "La puerta trasera se abrió.";
+    else if (stopOven) message = "El horno se apagó.";
+    if (penalizeUnrepaired && (!openDoor || !stopOven)) {
+      this.addFear(10);
+      if (!this.playing) return;
+      message = message ? `${message} Dejaste una avería pendiente. (−10% cordura)`
+        : "Dejaste la cocina sin reparar. (−10% cordura)";
+    }
+    if (message) this.showInfo(message, 3);
+  }
+
+  updateCounterShadow(dt) {
+    if (!this.counterShadow) {
+      this.counterShadowIn -= dt;
+      if (this.counterShadowIn > 0 || this.flickerIntensity ||
+          this.phoneActive || (!this.manualShadows && (!this.ovenOn || !this.doorLocked))) return;
+      const whiteEyes = this.counterShadowPreviewWhiteEyes ?? (Math.random() < .5);
+      this.counterShadowPreviewWhiteEyes = null;
+      this.counterShadow = { age: 0, resolved: false, exitTime: 0, whiteEyes };
+      this.currentCustomer = {
+        id: "counter_shadow", label: "Una presencia", desc: "Dos ojos rojos te observan en silencio.",
+        order: null, correct: whiteEyes ? "refuse" : "serve_garlic",
+        traits: { redEyes: true, shadow: false },
+      };
+      this.customerAttendTimer = this.customerAttendTicks = 0;
+      this.renderer.setCustomer(this.currentCustomer);
+      this.sabotageKitchen();
+    }
+    const shadow = this.counterShadow;
+    if (shadow.resolved) {
+      const previousTime = shadow.exitTime;
+      shadow.exitTime += dt;
+      if (previousTime < SHADOW_SINK && shadow.exitTime >= SHADOW_SINK) {
+        this.audio.counterSound?.("laugh");
+        this.sabotageKitchen(true);
+        if (!this.playing) return;
+      }
+      if (shadow.exitTime >= SHADOW_EXIT) {
+        this.clearCustomer();
+        this.counterShadow = null;
+        this.counterShadowIn = this.manualShadows ? Infinity : 12 + Math.random()*7;
+      }
+      return;
+    }
+    const rising = shadow.age < SHADOW_RISE;
+    const previousAge = shadow.age;
+    shadow.age += dt;
+    if (previousAge < GROWL_START && shadow.age >= GROWL_START) {
+      this.audio.counterSound?.("growl");
+    }
+    if (shadow.age < SHADOW_RISE) return;
+    if (rising) this.showCustomerUI(this.currentCustomer);
+    if (!this.flickerIntensity) {
+      this.updateCustomerWait(rising ? shadow.age - SHADOW_RISE : dt, COUNTER_WAIT_SECONDS);
+    }
+  }
+
+  nextShadowDelay() {
+    return 4.5 + Math.random() * 2;
+  }
+
+  get shadowActive() {
+    const passage = this.renderer.passage;
+    return !!passage && (passage.group.visible || passage.lightFactor < 1);
+  }
+
+  scheduleShadow(dt) {
+    if (this.manualShadows) return;
+    this.shadowIn = Math.max(0, this.shadowIn - dt);
+    if (this.shadowIn === 0 && !this.shadowActive && this.flickerIntensity === 0 &&
+        !(this.awaitingFlickerReopen && this.eyesClosed)) {
+      const behind = this.isLookingBehind();
+      this.renderer.startShadow(Math.random() < .8 ? behind : !behind);
+      this.shadowIn = this.nextShadowDelay();
+    }
+  }
+
   /** Multiplicador de cadencia de eventos raros (solo afecta countdowns) */
   eventPressure() {
-    let p = this.isWitchingHour() ? 2.6 : 1;
+    let p = this.inVelkharethPhase() ? 3.7 : this.isWitchingHour() ? 2.6 : 1;
     // ≤50% cordura → eventos un 5% más frecuentes
     if (this.fear >= 50) p *= 1.05;
     return p * nightPressure(this.night);
   }
 
+  get sanityPenalty() {
+    return this.night === 6 ? 10 : 5;
+  }
+
   // El sábado separa los fallos que quitan cordura, sin alargar los plazos de respuesta.
-  triggerHazard() {
-    if (this.night === 6 && this.isWitchingHour()) this.saturdayBreak = 4.5;
-    this.addFear(10);
+  triggerHazard(penalty = this.sanityPenalty) {
+    if (this.night === 6 && this.isWitchingHour()) this.saturdayBreak = this.inVelkharethPhase() ? EXTREME_BREAK : 3.6;
+    this.addFear(penalty);
   }
 
   /** Intervalos más cortos en la hora bruja */
   nextFlickerDelay() {
+    if (this.inVelkharethPhase()) return 6 + Math.random()*6;
+    if (this.night === 6 && this.isWitchingHour()) return 7 + Math.random()*9;
     return this.isWitchingHour()
       ? 8 + Math.random() * 12
       : 30 + Math.random() * 45;
   }
 
   nextOvenDelay() {
+    if (this.inVelkharethPhase()) return 8 + Math.random()*10;
+    if (this.night === 6 && this.isWitchingHour()) return 8 + Math.random()*13;
     return this.isWitchingHour()
       ? 10 + Math.random() * 16
       : 40 + Math.random() * 55;
   }
 
   nextFreezerAutoDelay() {
+    if (this.inVelkharethPhase()) return 4 + Math.random()*6;
+    if (this.night === 6 && this.isWitchingHour()) return 6 + Math.random()*11;
     return this.isWitchingHour()
       ? 8 + Math.random() * 14
       : 35 + Math.random() * 50;
   }
 
   nextDoorAutoDelay(afterManualClose = false) {
+    if (this.inVelkharethPhase()) return afterManualClose ? 4 + Math.random()*8 : 3 + Math.random()*6;
+    if (this.night === 6 && this.isWitchingHour()) {
+      return afterManualClose ? 5 + Math.random()*9 : 3 + Math.random()*8;
+    }
     if (this.isWitchingHour()) {
       return afterManualClose ? 6 + Math.random() * 12 : 4 + Math.random() * 10;
     }
@@ -1592,10 +1885,7 @@ export class Game {
     const minute = Math.floor(this.timeMinutes);
     if (minute === this.displayedMinute) return;
     this.displayedMinute = minute;
-    const m = minute % (24 * 60);
-    const hh = String(Math.floor(m / 60)).padStart(2, "0");
-    const mm = String(Math.floor(m % 60)).padStart(2, "0");
-    document.getElementById("clock").textContent = `${hh}:${mm}`;
+    document.getElementById("clock").textContent = formatShiftTime(minute);
   }
 
   flashDamage({ spectral = false } = {}) {
@@ -1607,8 +1897,11 @@ export class Game {
 
   die(kind, customMsg, customDetail) {
     if (this.devPreview) return;
+    this.audio.stopCounterSound?.();
+    this.renderer.passage?.clear();
     this.orderVoice.stop();
     // Abrir ojos antes de cortar el turno (setEyesClosed no actúa si !playing)
+    this.awaitingFlickerReopen = false;
     this.setEyesClosed(false);
     syncCoffeeSound(this.audio, 0);
     this.playing = false;
@@ -1631,6 +1924,10 @@ export class Game {
     document.getElementById("screen-end").classList.toggle("simple-loss", !this.jumpscareEnabled);
     title.textContent = this.jumpscareEnabled ? d.title : "Perdiste";
     title.classList.remove("win");
+    const endTime = document.getElementById("end-time");
+    endTime.textContent = formatShiftTime(this.timeMinutes);
+    endTime.dateTime = endTime.textContent;
+    endTime.hidden = false;
     document.getElementById("end-message").textContent = customMsg || d.message;
     document.getElementById("end-detail").textContent = customDetail || d.detail;
 
@@ -1640,8 +1937,13 @@ export class Game {
       return;
     }
 
-    this.audio.jumpscare();
-    this.renderer.triggerJumpscare();
+    const trueForm = this.inVelkharethPhase();
+    if (trueForm) {
+      document.getElementById("end-detail").textContent +=
+        " La figura humana era un disfraz. Has visto la verdadera forma de Velkhareth.";
+    }
+    this.audio.jumpscare(0, trueForm);
+    this.renderer.triggerJumpscare(trueForm);
     this.flashDamage({ spectral: true });
   }
 
@@ -1667,6 +1969,8 @@ export class Game {
   }
 
   win() {
+    this.audio.stopCounterSound?.();
+    this.renderer.passage?.clear();
     this.orderVoice.stop();
     this.playing = false;
     this.paused = false;
@@ -1674,10 +1978,11 @@ export class Game {
     this.audio.winChime();
     const d = DEATHS.win;
     document.getElementById("screen-end").classList.remove("simple-loss");
+    document.getElementById("end-time").hidden = true;
     const title = document.getElementById("end-title");
     const completed = this.night;
-    if (this.practiceShift) {
-      title.textContent = "Práctica completada";
+    if (this.practiceShift || this.devPhase) {
+      title.textContent = this.devPhase ? "Prueba completada" : "Práctica completada";
       document.getElementById("btn-restart").textContent = `Volver a jugar la noche ${completed}`;
     } else {
       this.saveNight(Math.min(6, completed + 1), completed === 6);
@@ -1689,7 +1994,7 @@ export class Game {
       title.textContent = `Noche ${completed} superada`;
     }
     title.classList.add("win");
-    document.getElementById("end-message").textContent = this.practiceShift
+    document.getElementById("end-message").textContent = this.devPhase ? "Llegaste a las seis sin modificar la campaña." : this.practiceShift
       ? "Llegaste a las seis. Tu progreso sigue en la misma noche." : d.message;
     document.getElementById("end-detail").textContent =
       `${d.detail} Atendiste ${this.servedCount} pedidos y rechazaste ${this.refusedCount} amenazas.`;
@@ -1761,7 +2066,13 @@ export class Game {
     // 8 horas de turno (~22:00→06:00) en ~4.5 minutos reales
     const timeScale = 1.8;
     const beforeEleven = this.timeMinutes < 23 * 60;
-    this.timeMinutes += dt * timeScale;
+    if (!this.manualShadows) this.timeMinutes += dt * timeScale;
+    if (this.timeMinutes >= CLOSE) {
+      this.win();
+      return;
+    }
+    const extreme = this.inVelkharethPhase();
+    if (extreme && !this.phaseStarted) this.enterVelkhareth();
     if (this.night === 6 && beforeEleven && this.timeMinutes >= 23 * 60) {
       this.flickerTimer = this.nextFlickerDelay();
       this.ovenEventTimer = this.nextOvenDelay();
@@ -1769,13 +2080,7 @@ export class Game {
       this.freezerKnockTimer = Math.min(this.freezerKnockTimer, 12 + Math.random()*18);
       this.showInfo("Son las once. Aguanta hasta las seis.", 3);
     }
-    this.updatePizzaOrders(dt);
-
-    // victoria a las 6:00
-    if (this.timeMinutes >= 24 * 60 + 6 * 60) {
-      this.win();
-      return;
-    }
+    if (!extreme) this.updatePizzaOrders(dt);
 
     this.updateClockUI();
 
@@ -1786,6 +2091,17 @@ export class Game {
         this.coffeeReadyAnnounced = true;
         this.showInfo("La cafetera está lista otra vez.", 2.2);
       }
+    }
+
+    if (extreme) {
+      this.updateCounterShadow(dt);
+      if (!this.playing) return;
+      this.scheduleShadow(dt);
+    }
+    if (this.manualShadows) {
+      this.updateBanners(dt);
+      this.updateRoom(dt, extreme);
+      return;
     }
 
     // Mesa 6
@@ -1811,14 +2127,23 @@ export class Game {
     // Puerta trasera después de 02:00
     const hour = this.getDisplayHour();
     const past2 = hour >= 2 && hour < 6;
+    const separateDoorAndFlicker = past2 && (this.night === 5 || this.night === 6);
     const calm = this.isCalmHour();
     const freezerActive = !calm || this.night === 6;
+    // Los fallos nuevos esperan a que vuelva la luz. Los ya activos
+    // conservan el tiempo de reparación que les quedaba.
+    const pauseRepairs = extreme && !!this.flickerIntensity;
     this.saturdayBreak = Math.max(0, this.saturdayBreak - dt);
+    if (pauseRepairs) this.saturdayBreak = Math.max(this.saturdayBreak, .35);
     const pressure = this.eventPressure();
+    // Las averías son más frecuentes el sábado. Cada una deja margen
+    // para reaccionar incluso con la cafetera en recarga.
+    const breakdownPenalty = this.night === 6 ? 5 : this.sanityPenalty;
 
     // A partir de las 02:00 puede abrirse sola (más a menudo 03:00–04:00)
     if (past2) {
-      if (this.doorLocked) {
+      // El viernes y el sábado, la apertura automática espera a que vuelvan las luces.
+      if (this.doorLocked && !(separateDoorAndFlicker && this.flickerIntensity)) {
         if (this.doorAutoNextIn <= 0) {
           this.doorAutoNextIn = this.nextDoorAutoDelay(false);
         } else {
@@ -1829,7 +2154,7 @@ export class Game {
             this.audio.noiseBurst?.(0.25, 0.07, {
               freq: 220, filter: "lowpass", color: "brown",
             });
-            this.triggerHazard();
+            this.triggerHazard(breakdownPenalty);
             if (!this.playing) return;
             this.showWarning("La puerta trasera está abierta", {
               zone: "kitchen",
@@ -1843,8 +2168,10 @@ export class Game {
       this.doorAutoNextIn = 0;
     }
 
-    if (this.night > 1 && past2 && !this.doorLocked) {
-      this.eventCooldown += dt;
+    // La visita da tiempo a responder antes de exigir las dos reparaciones.
+    const waitingForResponse = this.counterShadow && !this.counterShadow.resolved;
+    if (this.night > 1 && past2 && !this.doorLocked && !waitingForResponse) {
+      if (!pauseRepairs) this.eventCooldown += dt;
       if (this.eventCooldown > 4) {
         this.die("door_unlocked");
         return;
@@ -1922,7 +2249,7 @@ export class Game {
         this.ovenOffDeadline = 5;
         this.renderer.setOvenOn(false);
         this.audio.noiseBurst?.(0.35, 0.1, { freq: 180, filter: "lowpass", color: "brown" });
-        this.triggerHazard();
+        this.triggerHazard(breakdownPenalty);
         if (!this.playing) return;
         this.showWarning("¡El horno se apagó!", {
           zone: "kitchen",
@@ -1930,8 +2257,8 @@ export class Game {
           isActive: () => !this.ovenOn && this.ovenOffDeadline > 0,
         });
       }
-    } else if (!this.ovenOn && this.ovenOffDeadline > 0) {
-      this.ovenOffDeadline -= dt;
+    } else if (!this.ovenOn && this.ovenOffDeadline > 0 && !waitingForResponse) {
+      if (!pauseRepairs) this.ovenOffDeadline -= dt;
       if (this.ovenOffDeadline <= 0) {
         this.die("oven_cold");
         return;
@@ -1950,7 +2277,7 @@ export class Game {
         // Empujar golpes para que no coincidan
         this.freezerKnockTimer = Math.max(this.freezerKnockTimer, 5 + Math.random() * 3);
         this.audio.noiseBurst?.(0.2, 0.08, { freq: 320, filter: "bandpass", Q: 2, color: "pink" });
-        this.triggerHazard();
+        this.triggerHazard(breakdownPenalty);
         if (!this.playing) return;
         this.showWarning(
           this.freezerAutoCloseIn > 0
@@ -1999,9 +2326,11 @@ export class Game {
     // Golpes: no cuentan si hay auto-apertura / puerta abierta por evento
     if (freezerActive && !this.freezerKnock && !this.freezerAutoPhase && !this.freezerOpen) {
       this.freezerKnockTimer -= dt * pressure;
-      if (this.freezerKnockTimer <= 0) {
+      // Reservar la próxima apertura si ya está cerca. De otro modo los
+      // golpes repetidos impiden que el congelador llegue a abrirse.
+      if (this.freezerKnockTimer <= 0 && (!extreme || this.freezerAutoNextIn > 7)) {
         this.freezerKnock = true;
-        this._knockLeft = 8 + Math.random() * 6;
+        this._knockLeft = extreme ? 3 + Math.random()*2 : 8 + Math.random() * 6;
         this.freezerAutoNextIn = Math.max(this.freezerAutoNextIn, 5 + Math.random() * 3);
         this.showWarning("…golpes sordos desde el congelador.", {
           zone: "front",
@@ -2011,11 +2340,11 @@ export class Game {
         this.audio.knock();
       }
     } else if (this.freezerKnock) {
-      if (Math.random() < (this.isWitchingHour() ? 0.08 : 0.04)) this.audio.knock();
+      if (Math.random() < (extreme ? 1-Math.exp(-6*dt) : this.isWitchingHour() ? 0.08 : 0.04)) this.audio.knock();
       this._knockLeft -= dt;
       if (this._knockLeft <= 0) {
         this.freezerKnock = false;
-        this.freezerKnockTimer = this.isWitchingHour()
+        this.freezerKnockTimer = extreme ? 8 + Math.random()*9 : this.isWitchingHour()
           ? 12 + Math.random() * 18
           : 40 + Math.random() * 50;
         this.freezerAutoNextIn = Math.max(this.freezerAutoNextIn, 5);
@@ -2027,10 +2356,20 @@ export class Game {
       if (this.freezerKnockTimer < 5) this.freezerKnockTimer = 5;
     }
 
-    // Flicker de luces (pausado 22:00–23:00; más frecuente 03:00–04:00)
-    if (!calm) {
-      if (!this.saturdayBreak) this.flickerTimer -= dt * pressure;
-      if (this.flickerTimer <= 0 && this.flickerIntensity === 0) {
+    // El parpadeo puede quedar listo durante un cruce. Espera a que se
+    // disipe la estela y vuelvan las luces antes de pedir cerrar los ojos.
+    if (extreme && !this.flickerIntensity) this.flickerTimer = Math.max(0, this.flickerTimer - dt * pressure);
+    if (!calm && !(extreme && this.shadowActive)) {
+      if (!extreme && !this.saturdayBreak) this.flickerTimer -= dt * pressure;
+      const kitchenOrCounterBusy = !this.doorLocked || !this.ovenOn || !!this.counterShadow;
+      // Si ya hay una urgencia o una visita, basta dejar medio segundo
+      // desde el último fallo para que se vea el primer aviso.
+      const canFlicker = !this.saturdayBreak ||
+        (extreme && kitchenOrCounterBusy && this.saturdayBreak <= EXTREME_BREAK - .5);
+      const canCloseEyes = extreme
+        ? !this.freezerOpen && !this.phoneActive
+        : !separateDoorAndFlicker || this.doorLocked;
+      if (canFlicker && canCloseEyes && this.flickerTimer <= 0 && this.flickerIntensity === 0) {
         this.flickerIntensity = 1;
         this.triggerHazard();
         if (!this.playing) return;
@@ -2039,6 +2378,7 @@ export class Game {
         this.showWarning("Las luces parpadean. Cierra los ojos.", {
           zone: "front",
           eventId: "flicker",
+          immediate: extreme,
           isActive: () => this.flickerIntensity > 0,
         });
         this.audio.noiseBurst(0.15, 0.1);
@@ -2057,6 +2397,7 @@ export class Game {
       }
       if (this._flickerLeft <= 0) {
         this.flickerIntensity = 0;
+        this.awaitingFlickerReopen = extreme && this.eyesClosed;
         this.eyesClosedNeeded = false;
         this._flickerUnsafe = 0;
         this.flickerTimer = this.nextFlickerDelay();
@@ -2068,7 +2409,7 @@ export class Game {
     // Teléfono
     if (!this.phoneActive) {
       this.phoneNextIn -= dt * nightPressure(this.night);
-      if (this.phoneNextIn <= 0) this.startPhone();
+      if (this.phoneNextIn <= 0 && !(extreme && this.flickerIntensity)) this.startPhone();
     } else {
       this.phoneTimer += dt;
       if (this.phoneTimer >= 1.8 && this.phoneRings < 3) {
@@ -2084,7 +2425,14 @@ export class Game {
       }
     }
 
-    // Clientes: cada 5 s de espera → −10% cordura; atender <5 s → +5%
+    if (!extreme) this.updateCustomers(dt);
+    if (!this.playing) return;
+    this.updateBanners(dt);
+    this.updateRoom(dt, extreme);
+  }
+
+  updateCustomers(dt) {
+    // Solo cuenta la espera del cliente que ya llegó al mostrador.
     this.updateRush(dt);
     if (this.waitingCustomers.length) {
       const free = !this.currentCustomer && !this.phoneActive && this.pizzaOrders.length < ORDER_TABLES.length;
@@ -2103,22 +2451,29 @@ export class Game {
       if (advanceArrival(this.renderer, dt)) this.customerAtCounter();
       if (!this.playing) return;
     } else if (this.currentCustomer) {
-      this.customerAttendTimer += dt;
-      while (this.customerAttendTimer >= 5) {
-        this.customerAttendTimer -= 5;
-        this.customerAttendTicks += 1;
-        this.addFear(10);
-        if (!this.playing) return;
-        this.showInfo("La espera te desgasta… (−10% cordura)", 2.2);
-      }
+      this.updateCustomerWait(dt);
     } else if (!this.phoneActive && !this.waitingCustomers.length) {
       this.customerQueueTimer -= dt;
       if (this.getDisplayHour() !== 22 && this.customerQueueTimer <= 0) this.spawnCustomer();
       if (!this.playing) return;
     }
 
-    this.updateBanners(dt);
+  }
 
+  updateCustomerWait(dt, interval = 5) {
+    this.customerAttendTimer += dt;
+    while (this.customerAttendTimer >= interval) {
+      this.customerAttendTimer -= interval;
+      this.customerAttendTicks += 1;
+      this.addFear(this.sanityPenalty);
+      if (!this.playing) return;
+      this.showInfo(`La espera te desgasta… (−${this.sanityPenalty}% cordura)`, 2.2);
+    }
+  }
+
+  updateRoom(dt, extreme) {
+    const hour = this.getDisplayHour();
+    const calm = this.isCalmHour();
     const note = document.getElementById("ambient-note");
     let message;
     if (!this.ovenOn && this.ovenOffDeadline > 0) {
@@ -2145,9 +2500,13 @@ export class Game {
           ? "MADRUGADA"
           : "ABIERTO";
 
-    if (status.textContent !== label) status.textContent = label;
+    const statusText = this.manualShadows ? "DEV · SOMBRAS" : label;
+    if (status.textContent !== statusText) status.textContent = statusText;
 
-    this.renderer.update(dt, {
+    const impact = this.renderer.update(dt, {
+      shadowPhase: extreme,
+      counterShadow: this.counterShadow,
+      eyesClosed: this.eyesClosed,
       coffeeRemaining: this.coffeeCooldown,
       coffeeDuration: coffeeSeconds(this.night),
       paranormal: this.night > 1,
@@ -2160,6 +2519,11 @@ export class Game {
       hourDecimal: this.getHourDecimal(),
       hoverTable6: this.hoverTable6,
     });
+    if (impact) {
+      this.audio.shadowPass(impact, this.renderer.passage.duration);
+      // Una aparición puede dejar al jugador al límite, nunca matarlo.
+      this.addFear(Math.min(5, Math.max(0, this.getCordura() - 1)));
+    }
   }
 
   loop(ts) {

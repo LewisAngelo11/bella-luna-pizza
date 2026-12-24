@@ -4,6 +4,7 @@ import { makeCustomerModel } from "./customerModels.js";
 import { texCanvas } from "../texUtils.js";
 import { portraitMaterial } from "../figure.js";
 import { resetBlink } from "./expressions.js";
+import { buildCounterShadow } from "./counterShadow.js";
 
 // Una sola superficie sigue la mandíbula. La textura se filtra al alejarse
 // para que las separaciones finas entre dientes no parpadeen.
@@ -143,6 +144,12 @@ export function applyCustomer(r, c, entering = false) {
   r.customerGroup.visible = !!c;
   r.customerShadow.visible = !!c && c.traits?.shadow !== false;
   if (!c) return;
+  if (c.id === "counter_shadow") {
+    const shadow = r.counterShadowModel ??= buildCounterShadow();
+    r.customerGroup.add(shadow.root);
+    r.teethGroup.visible = false;
+    return;
+  }
 
   // Sólo se monta el encuentro actual. Cada personaje se construye una vez.
   const pair = c.id === "couple";

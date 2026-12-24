@@ -1,5 +1,6 @@
 import { Renderer } from "./render/Renderer.js";
 import { pizzaRecipes, pineappleRecipes } from "./rules.js";
+import { DEV_MENU_URL } from "./devPreview.js";
 
 export function showPizzaPreview() {
   const app = document.getElementById("app");
@@ -9,7 +10,7 @@ export function showPizzaPreview() {
       <button class="btn small" aria-label="Anterior">←</button>
       <select class="preview-event" aria-label="Pedido"></select>
       <button class="btn small" aria-label="Siguiente">→</button>
-      <a class="btn small" href="./">Menú</a>
+      <a class="btn small" href="${DEV_MENU_URL}">Desarrollo</a>
     </nav>`;
   const select = app.querySelector("select");
   const recipes = new Map([...pizzaRecipes, ...pineappleRecipes].map(([order, recipe]) => [recipe, order]));
@@ -40,7 +41,7 @@ export function showPizzaPreview() {
   select.onchange = draw;
   window.addEventListener("resize", draw);
   window.addEventListener("keydown", event => {
-    if (event.key === "Escape") location.assign("./");
+    if (event.key === "Escape") location.replace(DEV_MENU_URL);
     if (event.target === select) return;
     if (event.key === "ArrowLeft") step(-1);
     if (event.key === "ArrowRight") step(1);

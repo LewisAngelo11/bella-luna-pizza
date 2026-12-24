@@ -861,6 +861,26 @@ body:has(#screen-menu.active) #vignette {
   backdrop-filter: blur(6px);
 }
 
+.clock-wrap:has(.dev-shadow) { position: relative; }
+
+#screen-hud .dev-shadow {
+  position: absolute;
+  left: 0;
+  top: calc(100% + .35rem);
+  display: flex;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 2rem));
+  gap: .25rem;
+}
+
+#screen-hud .dev-shadow .btn {
+  margin: 0;
+  white-space: nowrap;
+  padding: .58rem .76rem;
+  font-size: .74rem;
+}
+
 .shift-wrap {
   flex-shrink: 0;
 }
@@ -1208,6 +1228,14 @@ body:has(#screen-menu.active) #vignette {
   text-shadow: 0 0 20px rgba(244,211,94,0.4);
 }
 
+#end-time:not([hidden]) {
+  display: block;
+  margin-bottom: 1rem;
+  color: var(--cheese);
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
 #end-message {
   line-height: 1.55;
   margin-bottom: 0.8rem;
@@ -1393,6 +1421,91 @@ body:has(#screen-menu.active) #vignette {
   .info-banner { left: max(0.75rem, var(--safe-left)); right: auto; text-align: left; max-width: 26vw; }
 }
 
+.dev-menu-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  margin-top: .8rem;
+  padding: .35rem 0;
+  color: #e3b182;
+  font-size: .72rem;
+  text-decoration: none;
+}
+
+.dev-menu-hint:hover { color: #fff1d9; }
+.dev-menu-hint kbd, .developer-header kbd {
+  border: 1px solid #755035;
+  padding: .16rem .32rem;
+  color: var(--paper);
+  white-space: nowrap;
+}
+
+.developer-menu {
+  overflow: auto;
+  background: radial-gradient(ellipse at top, #291611, var(--bg) 65%);
+}
+
+.developer-content {
+  max-width: 1050px;
+  margin-inline: auto;
+  padding: max(1.5rem, var(--safe-top)) max(1rem, var(--safe-right))
+    max(1.5rem, var(--safe-bottom)) max(1rem, var(--safe-left));
+}
+
+.developer-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid #69432d;
+  padding-bottom: 1.25rem;
+}
+
+.developer-header .eyebrow { margin-bottom: .45rem; }
+.developer-header .btn { margin: 0; text-decoration: none; }
+.developer-header h1 {
+  font: 600 clamp(1.6rem, 4.5vw, 2.7rem) "Cinzel", Georgia, serif;
+  color: #fff1d9;
+  line-height: 1.15;
+}
+
+.developer-content section { margin-top: 1.5rem; }
+.developer-content h2 {
+  margin-bottom: .55rem;
+  color: #e3b182;
+  font-size: .8rem;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+
+.developer-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .6rem;
+}
+
+.developer-links a {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  min-height: 4.25rem;
+  gap: .35rem;
+  padding: .8rem .95rem;
+  border: 1px solid #69432d;
+  background: #1c100ddd;
+  color: #fff1d9;
+  text-decoration: none;
+}
+
+.developer-links a:hover { background: #341913; border-color: var(--ember); }
+.developer-links a:focus-visible, .dev-menu-hint:focus-visible {
+  outline: 2px solid #ffcc95;
+  outline-offset: 2px;
+}
+.developer-links strong { font-size: .9rem; }
+.developer-links span { color: #c9ad94; font-size: .73rem; line-height: 1.35; }
+
 /* Visor local del modelo. Ninguna capa del turno se anima en reposo. */
 .scare-preview {
   display: grid;
@@ -1416,7 +1529,15 @@ body:has(#screen-menu.active) #vignette {
   text-transform: uppercase;
   letter-spacing: 0.12em;
 }
-.scare-preview h1 { font: 700 clamp(1.4rem, 4vw, 2.2rem) "Cinzel", serif; }
+#scare-form {
+  max-width: 48vw;
+  margin-top: .2rem;
+  padding: .45rem;
+  color: var(--paper);
+  background: #181210;
+  border: 1px solid #846043;
+  font: 1rem "IBM Plex Mono", monospace;
+}
 .scare-preview .btn { margin: 0; font-size: 0.8rem; }
 .scare-preview a { text-decoration: none; }
 .scare-preview kbd { margin-left: 0.7rem; color: #b49c82; }

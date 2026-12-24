@@ -10,7 +10,8 @@
   import { AudioEngine } from "../js/audio.js";
   import { OrderVoice, greetings } from "../js/orderVoice.js";
   import { CUSTOMERS } from "../js/rules.js";
-  import { FIRST_CRY, RECOIL, SECOND_CRY, SCREAM_DURATION, JUMPSCARE_DURATION, JUMPSCARE_AUDIO_DURATION } from "../js/jumpscareTiming.js";
+  import { FIRST_CRY, RECOIL, SECOND_CRY, SCREAM_DURATION, JUMPSCARE_DURATION,
+    JUMPSCARE_AUDIO_DURATION, VELKHARETH_IMPACT, VELKHARETH_ROAR } from "../js/jumpscareTiming.js";
 
   const report = document.querySelector("#report");
   function check(condition, label) {
@@ -53,7 +54,45 @@
       (20*Math.log10(peak)).toFixed(1) + " dBFS · correcto\n";
   }
 
+  async function testRoar(rate) {
+    const ctx = new OfflineAudioContext(2, Math.ceil(rate * (JUMPSCARE_AUDIO_DURATION + .1)), rate);
+    const audio = new AudioEngine();
+    await audio.init(ctx);
+    check(await audio.jumpscare(0, true), "No se pudo iniciar el rugido");
+    const result = await ctx.startRendering();
+    let peak = 0;
+    for (let channel = 0; channel < 2; channel++) {
+      const data = result.getChannelData(channel);
+      function rms(t) {
+        const block = data.subarray(Math.round(rate*t), Math.round(rate*(t+.05)));
+        return Math.sqrt(block.reduce((sum,x) => sum+x*x,0)/block.length);
+      }
+      peak = data.reduce((p,x) => Math.max(p,Math.abs(x)),peak);
+      check(rms(0) > .11 && rms(VELKHARETH_IMPACT) > .23 && rms(VELKHARETH_ROAR) > .14,
+        "El rugido debe acompañar las dos embestidas sin silencio inicial");
+      check(rms(JUMPSCARE_DURATION) > .04 && rms(4) > .001 && rms(JUMPSCARE_AUDIO_DURATION) < .0001,
+        "Cola y final del rugido de Velkhareth");
+    }
+    check(peak > .55 && peak < .8, "Pico del rugido fuera del margen");
+    report.textContent += "Velkhareth · " + rate + " Hz · pico " +
+      (20*Math.log10(peak)).toFixed(1) + " dBFS · correcto\n";
+  }
+
   try {
+    await testRoar(44100);
+    await testRoar(48000);
+    const shadowContext = new OfflineAudioContext(2, 4*32000, 32000);
+    const shadow = new AudioEngine();
+    await shadow.init(shadowContext);
+    await shadow.prepareShadow();
+    check(shadow.shadowBuffer?.numberOfChannels === 2, "Pista estéreo de la sombra");
+    shadow.shadowPass(1, .75);
+    const sound = (await shadowContext.startRendering()).getChannelData(0);
+    const energy = (from, to) => sound.subarray(from*32000, to*32000).reduce((sum,n) => sum+n*n, 0);
+    check(energy(0,.2) > 0 && energy(.8,1.4) > energy(1.8,2.4) && energy(1.8,2.4) > 0 &&
+      energy(3.6,4) === 0, "Estruendo, risa y desvanecimiento de los ecos");
+    report.textContent += "Audio de las sombras correcto\n";
+
     async function paperPeak(volume) {
       const ctx = new OfflineAudioContext(1, 22050, 44100);
       const audio = new AudioEngine();

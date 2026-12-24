@@ -2,6 +2,7 @@
 import { CUSTOMERS, ANOMALIES, createOrderPicker, customerVisit } from "./rules.js";
 
 const previewOrder = createOrderPicker();
+export const DEV_MENU_URL = "?preview=dev";
 
 export const PREVIEW_EVENTS = {
   normal: "Sin anomalía",
@@ -24,8 +25,7 @@ export function isDevHost(hostname = location.hostname) {
   return (
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||
-    hostname === "[::1]" ||
-    hostname.endsWith(".local")
+    hostname === "[::1]"
   );
 }
 
@@ -47,6 +47,8 @@ export function parseDevPreview(search = location.search) {
   const read = key => (q.get(key) || "").trim().toLowerCase();
   let key = read("preview");
   if (!key) return null;
+  if (key === "dev") return { kind: "dev" };
+  if (["thursday", "friday", "velkhareth", "shadows"].includes(key)) return { kind: key };
   if (key === "ending" && read("night") === "5") return { kind: "ending", night: 5 };
   if (key === "postcredits") return { kind: "postcredits", full: read("full") === "1" };
   if (key === "pizza" || key === "pizzas") return { kind: "pizza" };

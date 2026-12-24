@@ -1,4 +1,6 @@
 import { updateSaturdayMist } from "./weather.js";
+import { buildVelkhareth } from "./entities/velkhareth.js";
+import { VelkharethPassage } from "./entities/velkharethPassage.js";
 import { dressPizza } from "./entities/counter.js";
 /**
  * Orquestador Three.js — sala modular, optimizado.
@@ -9,7 +11,7 @@ import { RenderQuality } from "./quality.js";
 import { buildMaterials } from "./materials.js";
 import { attachMeshHelpers } from "./mesh.js";
 import { buildEntities, applyCustomer } from "./entities/index.js";
-import { clearImpactShake, JUMPSCARE_DURATION, poseJumpscare } from "./entities/jumpscare.js";
+import { clearImpactShake, JUMPSCARE_DURATION, poseJumpscare, selectJumpscare } from "./entities/jumpscare.js";
 import { seatCustomer, syncEntryQueue } from "./entities/customer.js";
 import { setupLights } from "./lights.js";
 import { updateFrame } from "./systems/frameUpdate.js";
@@ -190,9 +192,30 @@ export class Renderer {
     if (!this.roomReady) return;
     if (ready) dressPizza(this.counterPizza, recipe);
     this.ovenPizza.visible = false;
+    this.pizzaSteam.visible = false;
     this.counterPizza.visible = this.pizzaBoard.visible = ready;
     if (!ready && this.hoverTarget === "pizza") this.hoverTarget = null;
     this.quality.dirty = true;
+  }
+
+  updatePizzaSteam(elapsed, remaining) {
+    const steam = this.pizzaSteam;
+    steam.visible = remaining > 0 && this.counterPizza.visible;
+    if (!steam.visible) return;
+    steam.material.opacity = .16 * Math.min(1, remaining / 1.5);
+    const { position, color } = steam.geometry.attributes;
+    const calzone = this.counterPizza.userData.recipe === "calzone";
+    for (let i = 0; i < position.count; i++) {
+      const column = i % 3;
+      const phase = (i / position.count + elapsed * (.49 + .06 * column)) % 1;
+      const wave = elapsed * 2.1 + column * 2.4 - phase * 6;
+      const x = (column - 1) * .145 + (.012 + .04 * phase) * Math.sin(wave);
+      const y = (calzone ? .085 : .05) + .37 * phase;
+      position.setXYZ(i, x, y, .04 * Math.cos(wave + column));
+      const strength = Math.sin(phase * Math.PI) * (1 - phase);
+      color.setXYZ(i, strength, strength * .9, strength * .8);
+    }
+    position.needsUpdate = color.needsUpdate = true;
   }
 
   setTableGuest(table, guest) {
@@ -279,8 +302,17 @@ export class Renderer {
     return this.hoverTable6 && !this.lookingBehind;
   }
 
-  triggerJumpscare() {
+  startShadow(behind) {
     this.prepareRoom();
+    this.velkhareth ??= buildVelkhareth(this.camera);
+    this.passage ??= new VelkharethPassage(this.root, this.velkhareth.uniforms.grain);
+    this.passage.start(behind, Math.random() < .5 ? -1 : 1, Math.floor(Math.random()*3));
+  }
+
+  triggerJumpscare(trueForm = false) {
+    this.passage?.clear();
+    this.prepareRoom();
+    selectJumpscare(this, trueForm);
     this.root.visible = false;
     this.jumpscare = JUMPSCARE_DURATION;
     poseJumpscare(this, 0);
@@ -297,6 +329,8 @@ export class Renderer {
     clearImpactShake(this);
     this.root.visible = true;
     this.jumpscare = 0;
+    this.trueForm = false;
+    if (this.velkhareth) this.velkhareth.root.visible = false;
     if (this.jumpGroup) this.jumpGroup.visible = false;
     if (this.jumpVoid) this.jumpVoid.visible = false;
     if (this.jumpHands) this.jumpHands.visible = false;
@@ -309,13 +343,18 @@ export class Renderer {
 
   update(dt, state) {
     this.prepareRoom();
-    updateFrame(this, dt, state);
+    return updateFrame(this, dt, state);
   }
 
   draw(state) {
     this.prepareRoom();
     const hour = state?.hourDecimal ?? 23;
     const saturday = state?.saturday && this.jumpscare <= 0;
+    // Compilar antes del primer rugido para no perder la embestida inicial.
+    if (saturday && !this.velkhareth) {
+      this.velkhareth = buildVelkhareth(this.camera);
+      this.renderer.compile(this.velkhareth.root, this.camera, this.scene);
+    }
     updateSaturdayMist(this, saturday);
     if (this.jumpscare > 0) {
       this.scene.background.setHex(0x000000);

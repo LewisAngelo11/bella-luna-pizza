@@ -3,6 +3,7 @@ import { updateCoffee, updateRegister } from "../entities/counter.js";
 import { JUMPSCARE_DURATION, poseJumpscare } from "../entities/jumpscare.js";
 import { noise } from "../weather.js";
 import { updateExpressions } from "../entities/expressions.js";
+import { poseCounterShadow } from "../entities/counterShadow.js";
 
 export function updateFrame(r, dt, state) {
     r.t += dt;
@@ -64,7 +65,11 @@ export function updateFrame(r, dt, state) {
     if (r.doorPivot) r.doorPivot.rotation.y = r.doorAngle;
     r.backForest.visible = r.doorAngle > .002;
 
-    const flickerMul = 1 - r.flicker * (0.55 + 0.45 * Math.sin(r.t * 40));
+    const impact = state.shadowPhase && r.passage
+      ? r.passage.update(dt, r.camera, !state.eyesClosed, r.jumpMotionPreference?.matches)
+      : 0;
+    // Evitar que la sombra oscurezca todavía más un fallo eléctrico en curso.
+    const flickerMul = Math.min(1 - r.flicker * (0.55 + 0.45 * Math.sin(r.t * 40)), r.passage?.lightFactor ?? 1);
     r.lamp.intensity = 10 * flickerMul;
     const late = state.hourDecimal >= 0 && state.hourDecimal < 5;
     const flash = r.flash || 0;
@@ -162,6 +167,8 @@ export function updateFrame(r, dt, state) {
       head.position.y = style.height + 0.006 * Math.sin(breath);
     }
 
+    if (state.counterShadow) poseCounterShadow(r.counterShadowModel, state.counterShadow);
+
     const dpos = r.dust.geometry.attributes.position;
     for (let i = 0; i < dpos.count; i++) {
       let y = dpos.getY(i) + 0.05 * dt;
@@ -196,4 +203,5 @@ export function updateFrame(r, dt, state) {
 
     const cursor = !r.lookEnabled ? "default" : r.hoverTarget ? "pointer" : "crosshair";
     if (r.canvas.style.cursor !== cursor) r.canvas.style.cursor = cursor;
+    return impact;
   }

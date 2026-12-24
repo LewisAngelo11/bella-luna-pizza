@@ -214,7 +214,7 @@ export function advanceArrival(r, dt) {
 }
 
 // Una sola malla para el plato, el pan tostado y los trocitos de ajo y perejil.
-function garlicPlate() {
+export function garlicPlate() {
   const plate = figurePart();
   plate.oval(0xeee4cc, 0,0,0, 202,17,136);
   plate.oval(0x9e3827, 0,9,0, 184,10,121);

@@ -1,6 +1,6 @@
-export const COFFEE_SECONDS = 15;
+export const COFFEE_SECONDS = 12;
 export function coffeeSeconds(night) {
-  return night === 6 ? 25 : COFFEE_SECONDS;
+  return night === 6 ? 10 : COFFEE_SECONDS;
 }
 export const sipDuration = 2.25;
 

@@ -19,6 +19,7 @@
   import * as THREE from "three";
   import { Renderer } from "../js/render/Renderer.js";
   import { JUMPSCARE_DURATION, restJumpscare } from "../js/render/entities/jumpscare.js";
+  import { VELKHARETH_IMPACT, VELKHARETH_ROAR } from "../js/jumpscareTiming.js";
   import { MenuScene } from "../js/menu/MenuScene.js";
   import { CUSTOMERS, ANOMALIES, orderPrice, pizzaRecipe, pizzaRecipes } from "../js/rules.js";
   import { PREVIEW_EVENTS, listPreviewCustomerIds, resolvePreviewCustomer } from "../js/devPreview.js";
@@ -172,9 +173,22 @@
     state.saturday = true;
     frame();
     check(room.mistBanks.visible, "Neblina interior del sábado");
-    const drift = room.mistBanks.children[0].material.map.offset.x;
+    const mistOffset = room.mistBanks.children[0].material.uniforms.drift.value;
+    const drift = mistOffset.x;
     frame();
-    check(drift !== room.mistBanks.children[0].material.map.offset.x, "Movimiento de la neblina");
+    check(drift !== mistOffset.x, "Movimiento de la neblina");
+    state.shadowPhase = true;
+    room.startShadow(false);
+    let hits = 0, minLight = Infinity;
+    for (let i = 0; i < 180; i++) {
+      if (room.update(1/60, state)) hits++;
+      minLight = Math.min(minLight, room.lamp.intensity);
+      if (i === 26) room.draw(state);
+      if (i === 89) check(!room.passage.group.visible && room.lamp.intensity < 10, "Penumbra tras la estela");
+    }
+    check(hits === 1 && minLight === 2 && room.lamp.intensity === 10, "Sombra y recuperación de luz");
+    check(!room.passage.group.visible && room.windowLight.intensity === 14, "Fin de la estela");
+    state.shadowPhase = false;
     state.saturday = false;
     frame();
     check(!room.mistBanks.visible && room.scene.fog.density === .024, "Comedor tras reiniciar");
@@ -335,6 +349,10 @@
     orders.updatePizzaOrders(.5);
     frame();
     check(!room.ovenPizza.visible && room.pizzaBoard.visible && pizzaUnderPointer(), "Pizza lista y seleccionable");
+    let deliveryBonus = 0;
+    orders.addFear = amount => { deliveryBonus -= amount; };
+    orders.updatePizzaOrders(19.9);
+    check(room.pizzaSteam.visible, "Vapor antes de los 20 segundos");
     orders.isLookingBehind = () => false;
     orders.prefersButtonLook = () => true;
     orders.playing = true;
@@ -344,6 +362,7 @@
     }, true);
     check(!room.counterPizza.visible && !room.pizzaBoard.visible &&
       !room.tables[table].guests && orders.servedCount === 1, "Entrega por clic");
+    check(deliveryBonus === 5 && !room.pizzaSteam.visible, "Entrega caliente y retirada del vapor");
     check(room.ovenPizza.visible && room.counterPizza.userData.recipe === pizzaRecipe(orders.pizzaOrders[0].customer.order),
       "Siguiente pizza en el horno");
     check(payments === 1 && room.registerPrice === orderPrice(orders.pizzaOrders[0].customer.order), "Cobro y siguiente pedido");
@@ -359,7 +378,14 @@
     orders.updatePizzaOrders(12);
     orders.getDisplayHour = () => 1;
     orders.deliverPizza();
+    check(deliveryBonus === 5, "Sin bono por retirar piña");
     check(payments === 1 && !room.counterPizza.visible && room.registerPrice === 0, "Piña retirada sin cobro");
+    orders.queuePizza(normal);
+    orders.updatePizzaOrders(12);
+    orders.updatePizzaOrders(20);
+    check(room.counterPizza.visible && !room.pizzaSteam.visible, "Pizza fría disponible");
+    orders.deliverPizza();
+    check(deliveryBonus === 5 && payments === 2, "Entrega fría con cobro y sin bono");
     report.textContent += "Pedido, espera, horno y entrega por clic correctos\n";
     const pizzaMap = room.counterPizza.material.map;
     const mapVersion = pizzaMap.version;
@@ -444,6 +470,93 @@
     check(room.specter.opening.value === initialJaw && room.specter.drift.value === 0, "Repetir el susto");
     restJumpscare(room);
     check(!room.jumpVoid.visible && room.specter.drift.value === 0, "Vista estática");
+    room.clearJumpscare();
+    room.triggerJumpscare(true);
+    const demon = room.velkhareth;
+    check(demon.root.visible && !room.jumpGroup.visible && !room.jumpHands.visible, "Forma real aislada");
+    const initialGap = demon.jaws[0].position.y;
+    const initialThroat = demon.tunnel.scale.y;
+    const startZ = demon.head.position.z;
+    const horns = demon.crown.geometry.getAttribute("position");
+    check(demon.crown.parent === demon.head, "Los cuernos acompañan el giro de la cabeza");
+    const spines = demon.spines.geometry.getAttribute("position");
+    check(demon.spines.parent === demon.head && spines.array.every(Number.isFinite),
+      "Púas ancladas al cráneo sin vértices inválidos");
+    check([demon.trail, demon.smoke].every(layer => layer.parent === demon.head &&
+      layer.material.uniforms.drift === demon.uniforms.drift), "El humo de la nuca y la coronilla sigue la cabeza");
+    for (const side of [-1,1]) {
+      let high = 0, low = 0;
+      for (let i = 0; i < horns.count; i++) {
+        const reachX = side*horns.getX(i);
+        if (horns.getY(i) > .6) high = Math.max(high,reachX);
+        if (horns.getY(i) < .46) low = Math.max(low,reachX);
+      }
+      check(high > low && low > .6, "Un cuerno largo y uno corto a cada lado");
+      let forehead = false, cheek = false;
+      for (let i = 0; i < spines.count; i++) {
+        const x = side*spines.getX(i), y = spines.getY(i);
+        if (x > 0 && y > .94) forehead = true;
+        if (x > .6 && y < .2) cheek = true;
+      }
+      check(forehead && cheek, "Púas en ambos lados de la frente y los pómulos");
+    }
+    for (const jaw of demon.jaws) {
+      const roots = jaw.geometry.getAttribute("pivot");
+      let middle = -Infinity, left = -Infinity, right = -Infinity;
+      for (let i = 0; i < roots.count; i++) {
+        const x = roots.getX(i), y = roots.getY(i) + roots.getW(i);
+        if (Math.abs(x) < .04) middle = Math.max(middle,y);
+        if (x < -.22) left = Math.max(left,y);
+        if (x > .22) right = Math.max(right,y);
+      }
+      check(Math.min(left,right) > middle, "Las dos comisuras se elevan en la sonrisa");
+    }
+    check(demon.tunnel.geometry.attributes.position.array.every(Number.isFinite),
+      "Geometría de la garganta sin vértices inválidos");
+    const stillCamera = room.camera.projectionMatrix.clone();
+    const { gaze, reach, gape, engulf, smile, chinDrop } = demon.uniforms;
+    const firstGape = gape.value;
+    check(gaze.value > 0 && !reach.value && firstGape > .5 && smile.value === 1,
+      "Sonrisa y ojos rojos desde el primer fotograma");
+    check(demon.hands.length === 2 && demon.hands.every(hand =>
+      !hand.group.visible && hand.digits.length === 3), "Dos manos ocultas con tres garras cada una");
+    const strike = VELKHARETH_IMPACT + .025;
+    room.update(strike, state);
+    room.draw(state);
+    const strikeZ = demon.head.position.z;
+    check(strike < .1 && strikeZ > startZ+.22 && smile.value === 0 && chinDrop.value > .2 &&
+      demon.tunnel.scale.y > 2*initialThroat && gaze.value > 1, "Embestida con la boca abierta en el primer golpe");
+    check(room.camera.projectionMatrix.equals(stillCamera) === !!room.jumpMotionPreference?.matches,
+      "Sacudida inicial según la preferencia de movimiento");
+    check(demon.hands.every(({ group, side }) => group.visible &&
+      group.position.y < -1 && Math.sign(group.position.x) === side), "Entrada por las esquinas inferiores");
+    room.update(.59-strike, state);
+    check(reach.value === 1 && demon.head.position.z < strikeZ-.2 && gape.value < .9 &&
+      room.camera.projectionMatrix.equals(stillCamera), "Retroceso entre los dos rugidos");
+    room.update(VELKHARETH_ROAR+.02-.59, state);
+    check(smile.value === 0 && chinDrop.value > .15 && demon.tunnel.scale.y > 2*initialThroat,
+      "Al gritar se abren la mandíbula y la garganta sin conservar la sonrisa");
+    check(room.camera.projectionMatrix.equals(stillCamera) === !!room.jumpMotionPreference?.matches,
+      "Sacudida de Velkhareth según la preferencia de movimiento");
+    room.update(1.35-(VELKHARETH_ROAR+.02), state);
+    room.draw(state);
+    check(room.camera.projectionMatrix.equals(stillCamera), "Fin de la sacudida");
+    check(demon.jaws[0].position.y < initialGap && gape.value > firstGape, "Segunda apertura de Velkhareth");
+    check(demon.tunnel.scale.y > initialThroat &&
+      demon.tunnel.position.y === (demon.jaws[0].position.y + demon.jaws[1].position.y) / 2,
+      "La garganta se abre con las dos arcadas");
+    room.update(1.15, state);
+    check(engulf.value > 0 && engulf.value < 1 && !gaze.value, "La sombra invade la pantalla");
+    room.update(.3, state);
+    check(!demon.root.visible && room.jumpVoid.visible, "Oscuridad completa");
+    restJumpscare(room);
+    check(demon.root.visible && gaze.value && reach.value && gape.value && !engulf.value && smile.value === 1 &&
+      demon.hands.every(hand => hand.group.visible),
+      "Volver al modelo estático de Velkhareth");
+    room.update(.25, state);
+    check(!demon.root.visible && room.root.visible, "Fin del ataque de Velkhareth");
+    room.triggerJumpscare();
+    check(!demon.root.visible && room.jumpGroup.visible, "Volver al espectro humano");
     room.clearJumpscare();
     check(renderer.getContext().getError() === 0, "Error de WebGL");
     write("Interacciones, cocina y susto correctos");

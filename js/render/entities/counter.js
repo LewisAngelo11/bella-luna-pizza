@@ -1,7 +1,7 @@
 import { DRAWER_OPEN, DRAWER_RETURN, DRAWER_CLOSED } from "../../registerTiming.js";
 import { COFFEE_SECONDS, sipDuration } from "../../coffee.js";
 import * as THREE from "three";
-import { seeded, texCanvas } from "../texUtils.js";
+import { seeded, softDisc, texCanvas } from "../texUtils.js";
 import { grain } from "../weather.js";
 
 const toppings = {
@@ -160,6 +160,20 @@ function bakedPizza() {
   return pizza;
 }
 
+// Tres columnas de vapor en una sola malla, con partículas reutilizables.
+function pizzaSteam() {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(36 * 3), 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(36 * 3), 3));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .25, 0), .45);
+  const steam = new THREE.Points(geometry, new THREE.PointsMaterial({
+    map: softDisc(), size: .124, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, vertexColors: true, toneMapped: false,
+  }));
+  steam.visible = false;
+  return steam;
+}
+
 export function buildCounter(r) {
   const { metal, metalDark, ceramic, wood, woodDark } = r.mats;
   r.box(8.2, 0.85, 0.85, woodDark, 0, 0.42, 1.15);
@@ -234,6 +248,9 @@ export function buildCounter(r) {
   r.root.add(pizza);
   pizza.visible = false;
   r.counterPizza = r.markInteractable(pizza, "pizza");
+  r.pizzaSteam = pizzaSteam();
+  r.pizzaSteam.position.copy(pizza.position);
+  r.root.add(r.pizzaSteam);
   for (const [x, material] of [[-1.02, ceramic], [-1.16, woodDark]]) {
     cylinder(material, x, 1.045, 1, 0.043, 0.14);
     cylinder(metal, x, 1.125, 1, 0.045, 0.025);
