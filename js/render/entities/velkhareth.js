@@ -376,8 +376,7 @@ function shadowHand(material,side,random) {
   return { group, digits, side };
 }
 
-// En el mostrador sólo asoman dos puntos. La forma real revela las
-// pupilas y los párpados encendidos bajo la misma estela de humo.
+// La forma real y la sombra del mostrador comparten la estela de humo.
 export function velkharethEyes(uniforms, trueForm = false) {
   const material = new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, toneMapped: false,
@@ -393,7 +392,10 @@ export function velkharethEyes(uniforms, trueForm = false) {
       varying vec2 coord;
       uniform sampler2D grain;
       uniform float gaze, drift;
-      #ifndef TRUE_FORM
+      #ifdef TRUE_FORM
+        const vec2 trailFade = vec2(.04,.19);
+      #else
+        const vec2 trailFade = vec2(.08,.38);
         uniform float eyeWhite;
       #endif
       void main() {
@@ -403,22 +405,16 @@ export function velkharethEyes(uniforms, trueForm = false) {
         float lag = sin(4.*(drift-.39*u))-sin(4.*drift);
         float bend = .076*u*u+.035*sign(coord.x)*lag+.048*u*smoke.r;
         float strand = abs(p.y-bend)/(.005+.012*u);
-        float tail = smoothstep(-.003,.014,p.x)*(1.-smoothstep(.08,.38,p.x));
+        float tail = smoothstep(-.003,.014,p.x)*(1.-smoothstep(trailFade.x,trailFade.y,p.x));
         float trail = tail*exp(-strand)*(.56+.41*smoke.g);
         #ifdef TRUE_FORM
-          float x = p.x/.12;
-          float line = p.y-.31*p.x-.025*x*x;
-          float iris = length(vec2(p.x,line));
-          vec2 cinders = texture2D(grain,p*vec2(5.,9.)+.13*smoke-.14*drift).gb-.5;
-          float lid = abs(line+.009*smoke.r+.011*cinders.g)+.033*x*x;
-          float eye = 1.-smoothstep(.018,.04,lid);
-          float slit = smoothstep(.002,.007,abs(p.x)+.006*pow(abs(line)*32.,2.));
-          vec3 fire = vec3(.85,.009,.003)*(.87+.53*cinders.r)+
-            vec3(.77,.9,.64)*exp(-1460.*iris*iris)*(.97+.41*cinders.g);
-          float halo = exp(-17.*length(vec2(p.x*.6,p.y-.27*p.x)))+.5*exp(-39.*lid);
-          float haze = smoothstep(.0,.13,.22-abs(p.y))*(1.-smoothstep(.23,.39,p.x));
-          vec3 red = eye*fire*slit + vec3(1.,.009,.004)*(
-            (.27+.24*smoke.g+.12*cinders.g)*halo*haze+.79*trail*smoothstep(.035,.12,p.x));
+          // Un punto por cuenca, visible incluso con el visor pequeño.
+          float d = length(p);
+          float pixel = fwidth(coord.x);
+          float radius = max(.007,1.15*pixel);
+          float spark = 1.-smoothstep(.72*radius-.4*pixel,1.2*radius+.4*pixel,d);
+          float glow = .48*exp(-82.*d);
+          vec3 red = vec3(1.,.055,.018)*spark + vec3(1.,.009,.004)*(glow+.79*trail);
         #else
           float d = length(p);
           float pixel = max(.0038,.82*fwidth(coord.x));

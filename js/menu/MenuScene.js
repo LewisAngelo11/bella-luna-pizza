@@ -6,7 +6,7 @@ import { glow, texCanvas } from "../render/texUtils.js";
 import { grain, noise, rainSheet, updateSaturdayMist } from "../render/weather.js";
 import { asphaltTexture, glassTexture, moonTexture, signTexture, skyTexture } from "./exterior.js";
 
-export const VERSION = "v0.10.0 · turno nocturno";
+export const VERSION = "v1.0.0 · turno nocturno";
 
 export class MenuScene {
   constructor(renderer, { dawn = false } = {}) {

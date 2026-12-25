@@ -165,6 +165,9 @@ function silhouette(uniforms) {
         float mask = smoothstep(.13,.29,localPos.y)+.42*smoothstep(.24,.47,abs(localPos.x));
         float facets = .43+.57*smoothstep(.19,.52,veins.r+.27*pores.b-.14);
         float charcoal = rim*facets+(relief+glint+.115*lip)*(.08+.92*plate)*min(1.,mask+.26)*facets;
+        // Oscurecer el pómulo siguiendo el borde inferior de la cuenca.
+        float cheek = smoothstep(.01,.09,-dy)*(1.-smoothstep(1.12,1.79,orbit));
+        charcoal *= 1.-.72*cheek;
         vec3 face = vec3(.93,.96,1.)*charcoal*(1.-hollow);
         gl_FragColor = vec4(face,max(hollow,smoothstep(.0,.16,facing)));
       }`,

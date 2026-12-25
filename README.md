@@ -348,7 +348,7 @@ Si aún no hay archivo `LICENSE` en la raíz, añade uno al publicar (por ejempl
 - **Juego / código:** Bella Luna Pizza  
 - **Render:** [Three.js](https://threejs.org/)  
 - **Fuentes:** Cinzel, IBM Plex Mono, Special Elite (Google Fonts)  
-- El rugido de Velkhareth combina un chillido generado con Sound y tomas de [DEVIL BEAST](https://freesound.org/people/TheVoiceJournals/sounds/815464/) de TheVoiceJournals ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)), con cambios de tono, impactos graves y reverberación.
+- El rugido de Velkhareth combina dos chillidos generados con Sound y tomas de [DEVIL BEAST](https://freesound.org/people/TheVoiceJournals/sounds/815464/) de TheVoiceJournals ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)), con cambios de tono, impactos graves y reverberación.
 - El audio de las sombras mezcla un estruendo sintetizado con fragmentos del rugido y del saludo `apron-hi` para formar la risa con eco estéreo.
 - El grito del espectro usa [Horror shrieks woman](https://freesound.org/people/AderuMoro/sounds/320740/) de [AderuMoro](https://www.youtube.com/user/AderuMoro), publicado bajo [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). La [toma local](assets/audio/scream.wav) conserva íntegro el segundo grito de la grabación original, con un ajuste de tono y ecualización. El juego añade distorsión y eco al preparar la mezcla.
 
