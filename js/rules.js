@@ -55,6 +55,22 @@ export const RULES = [
   },
 ];
 
+export const SATURDAY_RULES = [
+  ...RULES,
+  {
+    id: "counter_red",
+    text: "Si una presencia oscura se acerca al mostrador y sus ojos permanecen rojos, ofrécele pan de ajo.",
+  },
+  {
+    id: "counter_blink",
+    text: "Si sus ojos alternan entre rojo y blanco, no le sirvas absolutamente nada.",
+  },
+  {
+    id: "passing_shadow",
+    text: "Si ves una sombra atravesar el establecimiento, no intentes seguirla. Continúa con tu trabajo.",
+  },
+];
+
 /** La ficha describe a la persona. Las pistas se asignan en cada visita. */
 export const CUSTOMERS = [
   {

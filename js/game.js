@@ -4,6 +4,7 @@ import { turnPage } from "./pageTurn.js";
 import { advanceArrival, advanceQueue, advanceDeparture } from "./render/entities/walk.js";
 import {
   RULES,
+  SATURDAY_RULES,
   createCustomerPicker,
   ruleAtService,
   pizzaRecipe,
@@ -80,7 +81,9 @@ const LUNA_NOTES = [
   ],
   // Noche 6 — Sábado (turno extraordinario)
   [
-    "Lamento tener que pedirte que regreses.\n\nNo solemos abrir los sábados por la noche, pero las cosas no han ido demasiado bien últimamente y tenemos algunos pagos pendientes. Espero que con esta noche sea suficiente.\n\nNo hemos anunciado nuestra apertura, así que no esperes demasiados clientes habituales.",
+    "Lamento tener que pedirte que regreses.",
+    "<u>Lee nuevamente el reglamento.</u> Añadí tres reglas al final.",
+    "No solemos abrir los sábados por la noche, pero las cosas no han ido demasiado bien últimamente y tenemos algunos pagos pendientes. Espero que con esta noche sea suficiente.\n\nNo hemos anunciado nuestra apertura, así que no esperes demasiados clientes habituales.",
     "Cuando pasé por el local, me sorprendió lo mucho que había bajado la temperatura. También había bastante niebla, incluso dentro del establecimiento. No recuerdo que haya hecho tanto frío en esta época del año.",
     "Escúchame bien. Esta noche necesito que respetes el reglamento al pie de la letra. No importa lo que hayas aprendido durante los últimos cinco días.\n\nHay una razón por la que nunca abrimos los sábados. Si una sombra llega al mostrador, espera a ver sus ojos. Si el rojo cambia a blanco, recházala. Si se mantienen rojos, dale pan de ajo.\n\nTe dejé café de sobra. Espero que no lo necesites todo.\n\nA las seis, quiero que estés fuera del local.",
   ],
@@ -172,7 +175,6 @@ export class Game {
     this.briefingOnly = false;
     this.paused = false;
     this.bindUI();
-    this.populateRules();
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
 
@@ -190,6 +192,7 @@ export class Game {
       // En navegadores sin periodos de inactividad, la primera carta prepara la sala.
       window.requestIdleCallback?.(() => this.renderer.prepareRoom());
     }
+    this.populateRules();
   }
 
   startDevPhase(night, manual = false) {
@@ -342,7 +345,8 @@ export class Game {
   }
 
   populateRules() {
-    const items = RULES.map(rule => `<li>${rule.text}</li>`).join("");
+    const rules = this.night === 6 ? SATURDAY_RULES : RULES;
+    const items = rules.map(rule => `<li>${rule.text}</li>`).join("");
     document.getElementById("rules-mini").innerHTML = items;
     document.getElementById("rules-list").innerHTML = items;
   }
@@ -710,9 +714,9 @@ export class Game {
 
   updateLunaNote() {
     document.querySelector(".letter-date").textContent = `${this.nightLabel()} · Antes de abrir`;
-    const paragraphs = LUNA_NOTES[this.night - 1].map(text => {
+    const paragraphs = LUNA_NOTES[this.night - 1].map(html => {
       const paragraph = document.createElement("p");
-      paragraph.textContent = text;
+      paragraph.innerHTML = html;
       return paragraph;
     });
     document.querySelector(".letter-body").replaceChildren(...paragraphs);
@@ -1950,6 +1954,7 @@ export class Game {
   saveNight(night, complete = false) {
     this.night = night;
     this.campaignComplete = complete;
+    this.populateRules();
     try { localStorage.setItem("bella-luna-night", complete ? "complete-6" : String(night)); } catch {}
   }
 

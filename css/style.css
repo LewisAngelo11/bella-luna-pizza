@@ -497,6 +497,12 @@ body:has(#screen-menu.active) #vignette {
   color: #6b1c0c;
 }
 
+.letter-body u {
+  color: #6b1c0c;
+  text-underline-offset: .18em;
+  text-decoration-thickness: 2px;
+}
+
 .letter-sign {
   font-family: "Special Elite", cursive;
   margin: 1.4rem 0 1.5rem;
