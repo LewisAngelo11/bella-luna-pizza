@@ -1596,21 +1596,39 @@ body:has(#screen-menu.active) #vignette {
     padding: 12px 18px;
     transform: none;
   }
-  .document-scroll :is(.letter-body p, .intro-body p, .intro-list li, #rules-list li) {
+  .document-scroll {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  .document-scroll :is(.letter-body p, .intro-body p, li) {
     font-family: "IBM Plex Mono", monospace;
-    font-size: .9rem;
+    font-size: .825rem;
     line-height: 1.42;
     margin-bottom: .45rem;
     color: #261b13;
   }
   .letter-date, .letter-dear { margin-bottom: 8px; }
-  .document-scroll .letter-date, .document-scroll > .letter-dear { padding-right: 82px; }
-  .letter-sign { margin: 8px 0; font-size: 16px; }
-  .letter-stamp { font-size: 12px; padding: 5px; top: 12px; right: 12px; }
+  .letter-dear { font-size: .95rem; }
+  .letter-sign { margin: 8px 0; font-size: .925rem; }
+  .letter-stamp {
+    position: static;
+    float: right;
+    width: 58px;
+    height: 58px;
+    margin: 4px 5px 5px 12px;
+    padding: 4px;
+    font-size: 10px;
+  }
   .intro-list { margin-bottom: 0; }
-  .paper h2 { font-size: 20px; }
+  .paper h2 { font-size: 18px; }
   .eyebrow-ink, .paper-badge { margin-bottom: 5px; }
   .paper-sub { margin-bottom: 7px; padding-bottom: 5px; }
+  /* Incluir el margen de la hoja en el área de desplazamiento para que
+     WebKit pueda dibujar los dos dígitos del marcador de la lista. */
+  .rules-paper .document-scroll {
+    margin-inline-start: -1rem;
+    padding-inline-start: 1rem;
+  }
   .rules-paper #rules-list { min-height: 0; margin-bottom: 0; }
   .paper-footer { font-size: 12px; margin-bottom: 5px; }
   .paper .btn, .letter .btn { margin: 5px 0 0; padding: 10px 16px; min-height: 44px; font-size: 14px; }
@@ -1626,7 +1644,7 @@ body:has(#screen-menu.active) #vignette {
   .letter-sign span { display: inline; margin-left: 8px; }
   .paper-badge, .paper-sub, .eyebrow-ink { font-size: 11px; margin-bottom: 3px; }
   .paper-sub { padding-bottom: 2px; }
-  .paper h2 { font-size: 18px; }
+  .paper h2 { font-size: 17px; }
   .paper-footer { margin: 3px 0; }
 }
 
